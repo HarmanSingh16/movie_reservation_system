@@ -4,7 +4,7 @@
   "description": "Generates OpenAPI doc",
   "type": "module",
   "scripts": {
-    "gen": "tsx src/gen.ts",
+    "gen": "bun src/gen.ts",
     "build": "tsc && tsc-alias",
     "dev": "wait-on ../zod/dist/index.js && tsc && (concurrently \"tsc -w\" \"tsc-alias -w\")",
     "clean": "rimraf dist tsconfig.tsbuildinfo .turbo node_modules"
@@ -12,7 +12,7 @@
   "exports": {
     "./contracts": {
       "types": "./dist/contracts/index.d.ts",
-      "default": "./dist/contract/index.js"
+      "default": "./dist/contracts/index.js"
     }
   },
   "keywords": [],

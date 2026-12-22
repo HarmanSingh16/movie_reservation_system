@@ -1,7 +1,7 @@
 version: '3'
 
 vars:
-  BOILERPLATE_DB_DSN: '{{.BOILERPLATE_DB_DSN | default ""}}'
+  MRS_DB_DSN: '{{.MRS_DB_DSN | default ""}}'
 
 tasks:
   help:
@@ -21,7 +21,7 @@ tasks:
   run:
     desc: run the cmd/go-boilerplate application
     cmds:
-    - go run ./cmd/go-boilerplate
+    - go run ./cmd/go-boilerplate serve
 
   migrations:new:
     desc: create a new database migration
@@ -42,7 +42,7 @@ tasks:
     deps: [ confirm ]
     cmds:
     - echo 'Running up migrations...'
-    - tern migrate -m ./internal/database/migrations --conn-string {{.BOILERPLATE_DB_DSN}}
+    - go run ./cmd/go-boilerplate migrate up
 
   tidy:
     desc: format all .go files, and tidy and vendor module dependencies

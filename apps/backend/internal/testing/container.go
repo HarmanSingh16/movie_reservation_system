@@ -72,7 +72,6 @@ func SetupTestDB(t *testing.T) (*TestDB, func()) {
 			Name:            dbName,
 			SSLMode:         "disable",
 			MaxOpenConns:    25,
-			MaxIdleConns:    25,
 			ConnMaxLifetime: 300,
 			ConnMaxIdleTime: 300,
 		},
@@ -89,9 +88,7 @@ func SetupTestDB(t *testing.T) (*TestDB, func()) {
 		Integration: config.IntegrationConfig{
 			ResendAPIKey: "test-key",
 		},
-		Redis: config.RedisConfig{
-			Address: "localhost:6379",
-		},
+
 		Auth: config.AuthConfig{
 			SecretKey: "test-secret",
 		},

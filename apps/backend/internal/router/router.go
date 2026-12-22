@@ -16,13 +16,40 @@ func NewRouter(s *server.Server, h *handler.Handlers, services *service.Services
 	middlewares := middleware.NewMiddlewares(s)
 
 	router := echo.New()
+	router.IPExtractor = echo.ExtractIPDirect()
 
 	router.HTTPErrorHandler = middlewares.Global.GlobalErrorHandler
 
 	// global middlewares
+	slots := make(chan struct{}, 500)
+	probe := func(c echo.Context) bool {
+		switch c.Path() {
+		case "/status", "/health/live", "/health/ready":
+			return true
+		}
+		return false
+	}
 	router.Use(
+		middleware.RequestID(),
+		func(next echo.HandlerFunc) echo.HandlerFunc {
+			return func(c echo.Context) error {
+				if probe(c) {
+					return next(c)
+				}
+				if s.Ready.Load() {
+					select {
+					case slots <- struct{}{}:
+						defer func() { <-slots }()
+						return next(c)
+					default:
+					}
+				}
+				c.Response().Header().Set("Retry-After", "1")
+				return echo.NewHTTPError(503)
+			}
+		},
 		echoMiddleware.RateLimiterWithConfig(echoMiddleware.RateLimiterConfig{
-			Store: echoMiddleware.NewRateLimiterMemoryStore(rate.Limit(20)),
+			Skipper: probe, Store: echoMiddleware.NewRateLimiterMemoryStore(rate.Limit(20)),
 			DenyHandler: func(c echo.Context, identifier string, err error) error {
 				// Record rate limit hit metrics
 				if rateLimitMiddleware := middlewares.RateLimit; rateLimitMiddleware != nil {
@@ -37,12 +64,13 @@ func NewRouter(s *server.Server, h *handler.Handlers, services *service.Services
 					Str("ip", c.RealIP()).
 					Msg("rate limit exceeded")
 
+				c.Response().Header().Set("Retry-After", "1")
 				return echo.NewHTTPError(http.StatusTooManyRequests, "Rate limit exceeded")
 			},
 		}),
 		middlewares.Global.CORS(),
 		middlewares.Global.Secure(),
-		middleware.RequestID(),
+
 		middlewares.Tracing.NewRelicMiddleware(),
 		middlewares.Tracing.EnhanceTracing(),
 		middlewares.ContextEnhancer.EnhanceContext(),
@@ -54,7 +82,9 @@ func NewRouter(s *server.Server, h *handler.Handlers, services *service.Services
 	registerSystemRoutes(router, h)
 
 	// register versioned routes
-	router.Group("/api/v1")
+	if services != nil {
+		router.Group("/api/v1").POST("/webhooks/clerk", handler.Clerk(s.Config.Auth.WebhookSecret, services.Auth))
+	}
 
 	return router
 }

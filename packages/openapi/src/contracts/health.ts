@@ -1,18 +1,15 @@
 import { initContract } from "@ts-rest/core";
 import { z } from "zod";
 import { ZHealthResponse } from "@boilerplate/zod";
-import { getSecurityMetadata } from "@/utils.js";
 
 const c = initContract();
-
+const responses = { 200: ZHealthResponse, 503: ZHealthResponse };
 export const healthContract = c.router({
-  getHealth: {
-    summary: "Get health",
-    path: "/status",
+  getHealth: { method: "GET", path: "/status", responses },
+  ready: { method: "GET", path: "/health/ready", responses },
+  live: {
     method: "GET",
-    description: "Get health status",
-    responses: {
-      200: ZHealthResponse,
-    },
+    path: "/health/live",
+    responses: { 200: z.object({ status: z.literal("healthy") }) },
   },
 });

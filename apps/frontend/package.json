@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "wait-on ../../packages/openapi/dist/index.js && vite",
-    "build": "bun install && tsc && env-cmd -f .env.local vite build",
+    "build": "tsc -b && vite build",
     "test": "vite test",
     "preview": "vite preview",
     "lint:fix": "eslint src --fix",
@@ -13,7 +13,7 @@
     "format": "prettier . --check",
     "format:fix": "prettier --write .",
     "clean": "rimraf tsconfig.tsbuildinfo .turbo node_modules",
-    "typecheck": "tsc"
+    "typecheck": "tsc -b"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.11",
@@ -22,11 +22,11 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.536.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
+    "react": "~19.1.4",
+    "react-dom": "~19.1.4",
     "tailwind-merge": "^3.3.1",
     "tailwindcss": "^4.1.11",
-    "@clerk/clerk-react": "^5.38.1",
+    "@clerk/react": "^6.22.4",
     "@hookform/resolvers": "^5.2.1",
     "@tanstack/react-query": "^5.84.1",
     "@tanstack/react-query-devtools": "^5.84.1",

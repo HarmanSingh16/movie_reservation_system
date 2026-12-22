@@ -162,7 +162,7 @@ func (global *GlobalMiddlewares) GlobalErrorHandler(err error, c echo.Context) {
 		Msg(message)
 
 	if !c.Response().Committed {
-		_ = c.JSON(status, errs.HTTPError{
+		_ = c.JSON(status, errs.HTTPError{RequestID: GetRequestID(c),
 			Code:     code,
 			Message:  message,
 			Status:   status,

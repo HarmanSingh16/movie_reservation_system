@@ -9,7 +9,7 @@ type ObservabilityConfig struct {
 	ServiceName  string             `koanf:"service_name" validate:"required"`
 	Environment  string             `koanf:"environment" validate:"required"`
 	Logging      LoggingConfig      `koanf:"logging" validate:"required"`
-	NewRelic     NewRelicConfig     `koanf:"new_relic" validate:"required"`
+	NewRelic     NewRelicConfig     `koanf:"new_relic"`
 	HealthChecks HealthChecksConfig `koanf:"health_checks" validate:"required"`
 }
 
@@ -20,7 +20,7 @@ type LoggingConfig struct {
 }
 
 type NewRelicConfig struct {
-	LicenseKey                string `koanf:"license_key" validate:"required"`
+	LicenseKey                string `koanf:"license_key"`
 	AppLogForwardingEnabled   bool   `koanf:"app_log_forwarding_enabled"`
 	DistributedTracingEnabled bool   `koanf:"distributed_tracing_enabled"`
 	DebugLogging              bool   `koanf:"debug_logging"`
@@ -52,7 +52,7 @@ func DefaultObservabilityConfig() *ObservabilityConfig {
 			Enabled:  true,
 			Interval: 30 * time.Second,
 			Timeout:  5 * time.Second,
-			Checks:   []string{"database", "redis"},
+			Checks:   []string{"database"},
 		},
 	}
 }

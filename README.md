@@ -8,7 +8,7 @@ A production-ready monorepo template for building scalable web applications with
 - **Go Backend**: High-performance REST API with Echo framework
 - **Authentication**: Integrated Clerk SDK for secure user management
 - **Database**: PostgreSQL with migrations and connection pooling
-- **Background Jobs**: Redis-based async job processing with Asynq
+- **Background Jobs**: PostgreSQL transactional queue
 - **Observability**: New Relic APM integration and structured logging
 - **Email Service**: Transactional emails with Resend and HTML templates
 - **Testing**: Comprehensive test infrastructure with Testcontainers
@@ -33,7 +33,6 @@ go-boilerplate/
 - Go 1.24 or higher
 - Node.js 22+ and Bun
 - PostgreSQL 16+
-- Redis 8+
 
 ### Installation
 
@@ -59,7 +58,7 @@ cp apps/backend/.env.example apps/backend/.env
 # Edit apps/backend/.env with your configuration
 ```
 
-4. Start the database and Redis.
+4. Start the database.
 
 5. Run database migrations:
 ```bash
@@ -100,14 +99,13 @@ bun lint               # Lint all packages
 
 ### Environment Variables
 
-The backend uses environment variables prefixed with `BOILERPLATE_`. Key variables include:
+The backend uses environment variables prefixed with `MRS_`. Key variables include:
 
-- `BOILERPLATE_DATABASE_*` - PostgreSQL connection settings
-- `BOILERPLATE_SERVER_*` - Server configuration
-- `BOILERPLATE_AUTH_*` - Authentication settings
-- `BOILERPLATE_REDIS_*` - Redis connection
-- `BOILERPLATE_EMAIL_*` - Email service configuration
-- `BOILERPLATE_OBSERVABILITY_*` - Monitoring settings
+- `MRS_DATABASE_*` - PostgreSQL connection settings
+- `MRS_SERVER_*` - Server configuration
+- `MRS_AUTH_*` - Authentication settings
+- `MRS_EMAIL_*` - Email service configuration
+- `MRS_OBSERVABILITY_*` - Monitoring settings
 
 See `apps/backend/.env.example` for a complete list.
 

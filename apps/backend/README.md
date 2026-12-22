@@ -52,7 +52,6 @@ backend/
 - **Custom Metrics**: Business-specific monitoring
 
 ### Background Jobs
-- **Asynq**: Redis-based distributed task queue
 - **Priority Queues**: Critical, default, and low priority
 - **Job Scheduling**: Cron-like task scheduling
 - **Retry Logic**: Exponential backoff for failed jobs
@@ -74,7 +73,6 @@ backend/
 ### Prerequisites
 - Go 1.24+
 - PostgreSQL 16+
-- Redis 8+
 - Task (taskfile.dev)
 
 ### Installation
@@ -86,7 +84,7 @@ go mod download
 
 2. Set up environment:
 ```bash
-cp .env.example .env
+cp .env.sample .env
 # Configure your environment variables
 ```
 
@@ -102,9 +100,21 @@ task run
 
 ## Configuration
 
-Configuration is managed through environment variables with the `BOILERPLATE_` prefix:
+Configuration is managed through environment variables with the `MRS_` prefix:
+
+- Set `MRS_AUTH.WEBHOOK_SECRET` to the Clerk signing secret for `POST /api/v1/webhooks/clerk`.
+- Set `MRS_AUTH.SECRET_KEY` to publish application roles to Clerk metadata.
+- After Clerk provisions the operator's identity, run `BOOTSTRAP_CLERK_ID=user_… go run ./cmd/go-boilerplate bootstrap-super-admin` from this directory to grant the first super admin role.
+
+Protected application routes are disabled pending decision 6.5 on revoking access for existing Clerk sessions.
 
 ## Development
+
+Run the full Docker-backed test suite from this directory with Docker running.
+
+```bash
+go test -tags=integration -race -count=1 -p 1 ./...
+```
 
 ### Available Tasks
 
@@ -203,7 +213,6 @@ Log levels:
 - Query optimization with EXPLAIN ANALYZE
 
 ### Caching
-- Redis for session storage
 - In-memory caching for hot data
 - HTTP caching headers
 

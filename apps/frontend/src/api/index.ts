@@ -1,6 +1,6 @@
 import { API_URL } from "@/config/env";
 import { apiContract } from "@boilerplate/openapi/contracts";
-import { useAuth } from "@clerk/clerk-react";
+import { useAuth } from "@clerk/react";
 import { initClient } from "@ts-rest/core";
 import axios, {
   type Method,
@@ -27,11 +27,11 @@ export const useApiClient = ({ isBlob = false }: { isBlob?: boolean } = {}) => {
       const token = await getToken({ template: "custom" });
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const makeRequest = async (retryCount = 0): Promise<any> => {
+      const makeRequest = async (): Promise<any> => {
         try {
           const result = await axios.request({
             method: method as Method,
-            url: `${API_URL}/api${path}`,
+            url: `${API_URL}${path}`,
             headers: {
               ...headers,
               ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -49,11 +49,6 @@ export const useApiClient = ({ isBlob = false }: { isBlob?: boolean } = {}) => {
           if (isAxiosError(e)) {
             const error = e as AxiosError;
             const response = error.response as AxiosResponse;
-
-            // If unauthorized and we haven't retried yet, retry
-            if (response?.status === 401 && retryCount < 2) {
-              return makeRequest(retryCount + 1);
-            }
 
             return {
               status: response?.status || 500,

@@ -1,11 +1,29 @@
-import "./index.css";
+import {
+  ClerkProvider,
+  Show,
+  SignInButton,
+  SignUpButton,
+  UserButton,
+} from "@clerk/react";
+import { CLERK_PUBLISHABLE_KEY } from "@/config/env";
 
-function App() {
+export default function App() {
   return (
-    <div>
-      <h1>Hello World</h1>
-    </div>
+    <main>
+      <h1>Movie reservations</h1>
+      {CLERK_PUBLISHABLE_KEY ? (
+        <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY}>
+          <Show when="signed-out">
+            <SignInButton mode="modal" />
+            <SignUpButton mode="modal" />
+          </Show>
+          <Show when="signed-in">
+            <UserButton />
+          </Show>
+        </ClerkProvider>
+      ) : (
+        <p>Sign-in is unavailable.</p>
+      )}
+    </main>
   );
 }
-
-export default App;

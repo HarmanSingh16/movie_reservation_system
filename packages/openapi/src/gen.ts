@@ -24,9 +24,5 @@ const filePaths = [
 ];
 
 filePaths.forEach((filePath) => {
-  fs.writeFile(filePath, JSON.stringify(formattedDoc, null, 2), (err) => {
-    if (err) {
-      console.error(`Error writing to ${filePath}:`, err);
-    }
-  });
+  fs.writeFileSync(filePath, JSON.stringify(formattedDoc, null, 2));
 });

@@ -22,10 +22,11 @@ type Action struct {
 }
 
 type HTTPError struct {
-	Code     string `json:"code"`
-	Message  string `json:"message"`
-	Status   int    `json:"status"`
-	Override bool   `json:"override"`
+	RequestID string `json:"request_id"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Status    int    `json:"status"`
+	Override  bool   `json:"override"`
 	// field level errors
 	Errors []FieldError `json:"errors"`
 	// action to be taken

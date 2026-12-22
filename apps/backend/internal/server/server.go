@@ -4,26 +4,30 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/sriniously/go-boilerplate/internal/lib/job"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/newrelic/go-agent/v3/integrations/nrredis-v9"
-	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
 	"github.com/sriniously/go-boilerplate/internal/config"
 	"github.com/sriniously/go-boilerplate/internal/database"
-	"github.com/sriniously/go-boilerplate/internal/lib/job"
+
 	loggerPkg "github.com/sriniously/go-boilerplate/internal/logger"
 )
 
 type Server struct {
+	Ready         atomic.Bool
+	lifecycle     sync.Mutex
+	stopped       bool
+	Workers       job.Workers
 	Config        *config.Config
 	Logger        *zerolog.Logger
 	LoggerService *loggerPkg.LoggerService
 	DB            *database.Database
-	Redis         *redis.Client
-	httpServer    *http.Server
-	Job           *job.JobService
+
+	httpServer *http.Server
 }
 
 func New(cfg *config.Config, logger *zerolog.Logger, loggerService *loggerPkg.LoggerService) (*Server, error) {
@@ -32,47 +36,7 @@ func New(cfg *config.Config, logger *zerolog.Logger, loggerService *loggerPkg.Lo
 		return nil, fmt.Errorf("failed to initialize database: %w", err)
 	}
 
-	// Redis client with New Relic integration
-	redisClient := redis.NewClient(&redis.Options{
-		Addr: cfg.Redis.Address,
-	})
-
-	// Add New Relic Redis hooks if available
-	if loggerService != nil && loggerService.GetApplication() != nil {
-		redisClient.AddHook(nrredis.NewHook(redisClient.Options()))
-	}
-
-	// Test Redis connection
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if err := redisClient.Ping(ctx).Err(); err != nil {
-		logger.Error().Err(err).Msg("Failed to connect to Redis, continuing without Redis")
-		// Don't fail startup if Redis is unavailable
-	}
-
-	// job service
-	jobService := job.NewJobService(logger, cfg)
-	jobService.InitHandlers(cfg, logger)
-
-	// Start job server
-	if err := jobService.Start(); err != nil {
-		return nil, err
-	}
-
-	server := &Server{
-		Config:        cfg,
-		Logger:        logger,
-		LoggerService: loggerService,
-		DB:            db,
-		Redis:         redisClient,
-		Job:           jobService,
-	}
-
-	// Start metrics collection
-	// Runtime metrics are automatically collected by New Relic Go agent
-
-	return server, nil
+	return &Server{Workers: job.Workers{Pool: db.Pool, Log: logger, Handlers: map[string]job.Handler{}}, Config: cfg, Logger: logger, LoggerService: loggerService, DB: db}, nil
 }
 
 func (s *Server) SetupHTTPServer(handler http.Handler) {
@@ -95,21 +59,40 @@ func (s *Server) Start() error {
 		Str("env", s.Config.Primary.Env).
 		Msg("starting server")
 
+	s.lifecycle.Lock()
+	if s.stopped {
+		s.lifecycle.Unlock()
+		return http.ErrServerClosed
+	}
+	s.Workers.Start()
+	s.Ready.Store(true)
+	s.lifecycle.Unlock()
 	return s.httpServer.ListenAndServe()
 }
 
 func (s *Server) Shutdown(ctx context.Context) error {
-	if err := s.httpServer.Shutdown(ctx); err != nil {
-		return fmt.Errorf("failed to shutdown HTTP server: %w", err)
+	s.lifecycle.Lock()
+	s.stopped = true
+	s.Ready.Store(false)
+	s.Workers.Stop()
+	s.lifecycle.Unlock()
+	done := make(chan error, 1)
+	go func() {
+		err := s.httpServer.Shutdown(ctx)
+		if err != nil {
+			_ = s.httpServer.Close()
+		}
+		s.Workers.Wait()
+		_ = s.DB.Close()
+		if s.LoggerService != nil {
+			s.LoggerService.Shutdown()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-
-	if err := s.DB.Close(); err != nil {
-		return fmt.Errorf("failed to close database connection: %w", err)
-	}
-
-	if s.Job != nil {
-		s.Job.Stop()
-	}
-
-	return nil
 }

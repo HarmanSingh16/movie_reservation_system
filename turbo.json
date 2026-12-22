@@ -4,6 +4,8 @@
     "tasks": {
       "build": {
         "dependsOn": ["^build"],
+        "env": ["VITE_*"],
+        "outputs": ["dist/**"],
         "inputs": ["$TURBO_DEFAULT$", ".env*"]
       },
       "lint": {
@@ -30,4 +32,3 @@
       }
     }
   }
-  

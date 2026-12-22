@@ -1,0 +1,31 @@
+name: PR checks
+on: pull_request
+jobs:
+  workspace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.13
+      - run: bun install --frozen-lockfile
+      - run: bun run build && bun run typecheck && bun run lint
+      - run: (cd packages/openapi && bun run gen) && git diff --exit-code -- packages/openapi/openapi.json apps/backend/static/openapi.json
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/backend/go.mod
+          cache-dependency-path: apps/backend/go.sum
+      - run: go mod verify && test -z "$(gofmt -l .)" && go vet ./... && go build ./...
+      - run: go test -count=1 ./... && go test -race -count=1 ./...
+      - run: go test -tags=integration -count=1 ./...
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          working-directory: apps/backend
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
