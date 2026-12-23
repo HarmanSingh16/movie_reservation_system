@@ -7,9 +7,9 @@ import (
 
 	"github.com/clerk/clerk-sdk-go/v2"
 	clerkhttp "github.com/clerk/clerk-sdk-go/v2/http"
+	"github.com/harmansingh16/mrs/internal/errs"
+	"github.com/harmansingh16/mrs/internal/server"
 	"github.com/labstack/echo/v4"
-	"github.com/sriniously/go-boilerplate/internal/errs"
-	"github.com/sriniously/go-boilerplate/internal/server"
 )
 
 type AuthMiddleware struct {

@@ -3,12 +3,13 @@ package job
 import (
 	"context"
 	"errors"
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/sriniously/go-boilerplate/internal/database"
 	"math/rand/v2"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/harmansingh16/mrs/internal/database"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Category string
@@ -30,6 +31,7 @@ func Enqueue(ctx context.Context, tx pgx.Tx, cat Category, kind, key string, id 
  VALUES($1,$2,$3,jsonb_build_object('id',$4::bigint)) ON CONFLICT(kind,operation_key) DO NOTHING`, cat, kind, key, id)
 	return err
 }
+
 func Receive(ctx context.Context, tx pgx.Tx, provider, event string, body []byte, cat Category, kind string) error {
 	var id int64
 	err := tx.QueryRow(ctx, `INSERT INTO webhook_events(provider,event_id,payload) VALUES($1,$2,$3)
@@ -42,6 +44,7 @@ func Receive(ctx context.Context, tx pgx.Tx, provider, event string, body []byte
 	}
 	return Enqueue(ctx, tx, cat, kind, provider+":"+event, id)
 }
+
 func Claim(ctx context.Context, pool *pgxpool.Pool, cat Category) (j Job, err error) {
 	j.Token = uuid.NewString()
 	err = pool.QueryRow(ctx, `WITH candidate AS (

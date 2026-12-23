@@ -1,7 +1,7 @@
 package middleware
 
 import (
-	"github.com/sriniously/go-boilerplate/internal/server"
+	"github.com/harmansingh16/mrs/internal/server"
 )
 
 type RateLimitMiddleware struct {

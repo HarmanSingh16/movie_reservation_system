@@ -3,10 +3,10 @@ package testing
 import (
 	"time"
 
+	"github.com/harmansingh16/mrs/internal/config"
+	"github.com/harmansingh16/mrs/internal/database"
+	"github.com/harmansingh16/mrs/internal/server"
 	"github.com/rs/zerolog"
-	"github.com/sriniously/go-boilerplate/internal/config"
-	"github.com/sriniously/go-boilerplate/internal/database"
-	"github.com/sriniously/go-boilerplate/internal/server"
 )
 
 // CreateTestServer creates a server instance for testing

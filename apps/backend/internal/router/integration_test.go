@@ -3,8 +3,9 @@
 package router_test
 
 import (
-	fixture "github.com/sriniously/go-boilerplate/internal/testing"
 	"testing"
+
+	fixture "github.com/harmansingh16/mrs/internal/testing"
 )
 
 func TestPostgres(t *testing.T) {

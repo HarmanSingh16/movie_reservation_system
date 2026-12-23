@@ -4,17 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/sriniously/go-boilerplate/internal/lib/job"
 	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/rs/zerolog"
-	"github.com/sriniously/go-boilerplate/internal/config"
-	"github.com/sriniously/go-boilerplate/internal/database"
+	"github.com/harmansingh16/mrs/internal/lib/job"
 
-	loggerPkg "github.com/sriniously/go-boilerplate/internal/logger"
+	"github.com/harmansingh16/mrs/internal/config"
+	"github.com/harmansingh16/mrs/internal/database"
+	"github.com/rs/zerolog"
+
+	loggerPkg "github.com/harmansingh16/mrs/internal/logger"
 )
 
 type Server struct {

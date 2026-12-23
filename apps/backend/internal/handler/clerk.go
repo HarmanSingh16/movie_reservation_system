@@ -2,11 +2,12 @@ package handler
 
 import (
 	"errors"
-	"github.com/labstack/echo/v4"
-	"github.com/sriniously/go-boilerplate/internal/service"
-	svix "github.com/svix/svix-webhooks/go"
 	"io"
 	"net/http"
+
+	"github.com/harmansingh16/mrs/internal/service"
+	"github.com/labstack/echo/v4"
+	svix "github.com/svix/svix-webhooks/go"
 )
 
 func Clerk(secret string, auth *service.AuthService) echo.HandlerFunc {

@@ -5,13 +5,14 @@ package job_test
 import (
 	"context"
 	"errors"
-	"github.com/jackc/pgx/v5"
-	"github.com/rs/zerolog"
-	"github.com/sriniously/go-boilerplate/internal/lib/job"
-	fixture "github.com/sriniously/go-boilerplate/internal/testing"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/harmansingh16/mrs/internal/lib/job"
+	fixture "github.com/harmansingh16/mrs/internal/testing"
+	"github.com/jackc/pgx/v5"
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/require"
 )
 
 func TestQueue(t *testing.T) {

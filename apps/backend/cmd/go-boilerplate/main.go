@@ -10,14 +10,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sriniously/go-boilerplate/internal/config"
-	"github.com/sriniously/go-boilerplate/internal/database"
-	"github.com/sriniously/go-boilerplate/internal/handler"
-	"github.com/sriniously/go-boilerplate/internal/logger"
-	"github.com/sriniously/go-boilerplate/internal/repository"
-	"github.com/sriniously/go-boilerplate/internal/router"
-	"github.com/sriniously/go-boilerplate/internal/server"
-	"github.com/sriniously/go-boilerplate/internal/service"
+	"github.com/harmansingh16/mrs/internal/config"
+	"github.com/harmansingh16/mrs/internal/database"
+	"github.com/harmansingh16/mrs/internal/handler"
+	"github.com/harmansingh16/mrs/internal/logger"
+	"github.com/harmansingh16/mrs/internal/repository"
+	"github.com/harmansingh16/mrs/internal/router"
+	"github.com/harmansingh16/mrs/internal/server"
+	"github.com/harmansingh16/mrs/internal/service"
 )
 
 func main() {

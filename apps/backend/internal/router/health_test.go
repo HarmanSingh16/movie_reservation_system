@@ -3,18 +3,19 @@ package router_test
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/labstack/echo/v4"
-	"github.com/rs/zerolog"
-	"github.com/sriniously/go-boilerplate/internal/config"
-	"github.com/sriniously/go-boilerplate/internal/handler"
-	"github.com/sriniously/go-boilerplate/internal/router"
-	fixture "github.com/sriniously/go-boilerplate/internal/testing"
-	"github.com/stretchr/testify/require"
 	"net/http/httptest"
 	"os"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/harmansingh16/mrs/internal/config"
+	"github.com/harmansingh16/mrs/internal/handler"
+	"github.com/harmansingh16/mrs/internal/router"
+	fixture "github.com/harmansingh16/mrs/internal/testing"
+	"github.com/labstack/echo/v4"
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/require"
 )
 
 func check(t *testing.T, db *fixture.TestDB, ready bool) {

@@ -2,8 +2,9 @@ package handler
 
 import (
 	"context"
-	"github.com/sriniously/go-boilerplate/internal/server"
 	"time"
+
+	"github.com/harmansingh16/mrs/internal/server"
 
 	"github.com/labstack/echo/v4"
 )

@@ -5,10 +5,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/jackc/pgx/v5"
-	"github.com/joho/godotenv"
-	fixture "github.com/sriniously/go-boilerplate/internal/testing"
-	"github.com/stretchr/testify/require"
 	"net"
 	"net/http"
 	"os"
@@ -17,6 +13,11 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	fixture "github.com/harmansingh16/mrs/internal/testing"
+	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
+	"github.com/stretchr/testify/require"
 )
 
 func TestShutdownAndOutage(t *testing.T) {

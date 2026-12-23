@@ -5,21 +5,22 @@ package service_test
 import (
 	"context"
 	"fmt"
-	"github.com/jackc/pgx/v5"
-	"github.com/rs/zerolog"
-	"github.com/sriniously/go-boilerplate/internal/handler"
-	"github.com/sriniously/go-boilerplate/internal/lib/job"
-	"github.com/sriniously/go-boilerplate/internal/model"
-	"github.com/sriniously/go-boilerplate/internal/repository"
-	"github.com/sriniously/go-boilerplate/internal/router"
-	"github.com/sriniously/go-boilerplate/internal/service"
-	fixture "github.com/sriniously/go-boilerplate/internal/testing"
-	"github.com/stretchr/testify/require"
-	svix "github.com/svix/svix-webhooks/go"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/harmansingh16/mrs/internal/handler"
+	"github.com/harmansingh16/mrs/internal/lib/job"
+	"github.com/harmansingh16/mrs/internal/model"
+	"github.com/harmansingh16/mrs/internal/repository"
+	"github.com/harmansingh16/mrs/internal/router"
+	"github.com/harmansingh16/mrs/internal/service"
+	fixture "github.com/harmansingh16/mrs/internal/testing"
+	"github.com/jackc/pgx/v5"
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/require"
+	svix "github.com/svix/svix-webhooks/go"
 )
 
 func TestIdentity(t *testing.T) {
@@ -138,4 +139,58 @@ func TestIdentity(t *testing.T) {
 	require.ErrorIs(t, y, service.ErrLastSuper)
 	require.EqualValues(t, 1, count("SELECT count(*) FROM users WHERE 'SUPER_ADMIN'=ANY(roles)"))
 	require.EqualValues(t, 2, count("SELECT count(*) FROM audit_logs WHERE action='assignment'"))
+}
+
+func TestVerifierAssignmentsLockByTarget(t *testing.T) {
+	db, cleanup := fixture.SetupTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	log := zerolog.Nop()
+	a := service.NewAuthService(fixture.CreateTestServer(&log, db))
+
+	addUser := func(subject string, roles []string) int64 {
+		var id int64
+		err := db.Pool.QueryRow(ctx, `INSERT INTO users(clerk_id, display_name, profile_time, roles)
+ VALUES ($1, '', 0, $2::text[]::app_role[]) RETURNING id`, subject, roles).Scan(&id)
+		require.NoError(t, err)
+		return id
+	}
+	addVenue := func(owner int64) int64 {
+		var id int64
+		require.NoError(t, db.Pool.QueryRow(ctx, "INSERT INTO cinemas(owner_id) VALUES ($1) RETURNING id", owner).Scan(&id))
+		return id
+	}
+	alice := addUser("alice", []string{"CUSTOMER", "OWNER"})
+	bob := addUser("bob", []string{"CUSTOMER", "OWNER"})
+	staff := addUser("staff", []string{"CUSTOMER"})
+	otherStaff := addUser("other-staff", []string{"CUSTOMER"})
+	first := addVenue(alice)
+	second := addVenue(bob)
+
+	// An unrelated privilege change and user write must not block this assignment.
+	blocker, err := db.Pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = blocker.Rollback(ctx) }()
+	require.NoError(t, repository.Guard(ctx, blocker))
+	_, err = blocker.Exec(ctx, "SELECT id FROM users WHERE id IN ($1,$2) FOR NO KEY UPDATE", alice, otherStaff)
+	require.NoError(t, err)
+	require.NoError(t, a.Assign(ctx, "alice", first, staff, true))
+	require.NoError(t, a.Assign(ctx, "bob", second, staff, true))
+	require.NoError(t, blocker.Rollback(ctx))
+
+	// Concurrent revocations from two venues must remove the shared role after the last assignment.
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	go func() { <-start; results <- a.Assign(ctx, "alice", first, staff, false) }()
+	go func() { <-start; results <- a.Assign(ctx, "bob", second, staff, false) }()
+	close(start)
+	require.NoError(t, <-results)
+	require.NoError(t, <-results)
+
+	var remaining int
+	var hasRole bool
+	require.NoError(t, db.Pool.QueryRow(ctx, `SELECT 'VERIFIER'=ANY(roles),
+ (SELECT count(*) FROM verifier_assignments WHERE user_id=$1) FROM users WHERE id=$1`, staff).Scan(&hasRole, &remaining))
+	require.Zero(t, remaining)
+	require.False(t, hasRole)
 }

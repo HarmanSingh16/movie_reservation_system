@@ -3,14 +3,20 @@ package service
 import (
 	"context"
 	"errors"
+
+	"github.com/harmansingh16/mrs/internal/model"
+	"github.com/harmansingh16/mrs/internal/repository"
 	"github.com/jackc/pgx/v5"
-	"github.com/sriniously/go-boilerplate/internal/model"
-	"github.com/sriniously/go-boilerplate/internal/repository"
 )
 
 var ErrLastSuper = errors.New("cannot remove last active super admin")
 
 func requireSuper(ctx context.Context, tx pgx.Tx) error {
+	// Run after the tentative removal. Under Read Committed, the check below
+	// sees any removal that committed while this transaction waited for the guard.
+	if err := repository.Guard(ctx, tx); err != nil {
+		return err
+	}
 	ok, err := repository.HasSuper(ctx, tx)
 	if err != nil {
 		return err
@@ -24,7 +30,7 @@ func requireSuper(ctx context.Context, tx pgx.Tx) error {
 // Subject must come from a verified identity. The HTTP adapter remains gated.
 func (a *AuthService) change(ctx context.Context, subject string, fn func(pgx.Tx, model.Principal) error) error {
 	return pgx.BeginFunc(ctx, a.server.DB.Pool, func(tx pgx.Tx) error {
-		if err := repository.Guard(ctx, tx); err != nil {
+		if err := repository.SetLockTimeout(ctx, tx); err != nil {
 			return err
 		}
 		actor, err := repository.Principal(ctx, tx, subject)
@@ -36,6 +42,10 @@ func (a *AuthService) change(ctx context.Context, subject string, fn func(pgx.Tx
 }
 func (a *AuthService) Bootstrap(ctx context.Context, subject string) error {
 	return a.change(ctx, subject, func(tx pgx.Tx, p model.Principal) error {
+		// Serialize concurrent first-admin requests independently of revocations.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('movie-reservation/bootstrap-super-admin', 0))"); err != nil {
+			return err
+		}
 		ok, err := repository.HasSuper(ctx, tx)
 		if err != nil {
 			return err
@@ -47,15 +57,17 @@ func (a *AuthService) Bootstrap(ctx context.Context, subject string) error {
 	})
 }
 func role(ctx context.Context, tx pgx.Tx, actor, target int64, r model.Role, on bool) error {
-	tag, err := tx.Exec(ctx, `UPDATE users SET roles=CASE WHEN $3 THEN array_append(roles,$2::app_role) ELSE array_remove(roles,$2::app_role) END
- WHERE id=$1 AND deleted_at IS NULL AND ($2::app_role=ANY(roles))<>$3 AND (NOT suspended OR NOT $3)`, target, r, on)
+	var active bool
+	err := tx.QueryRow(ctx, `UPDATE users SET roles=CASE WHEN $3 THEN array_append(roles,$2::app_role) ELSE array_remove(roles,$2::app_role) END
+ WHERE id=$1 AND deleted_at IS NULL AND ($2::app_role=ANY(roles))<>$3 AND (NOT suspended OR NOT $3)
+ RETURNING NOT suspended`, target, r, on).Scan(&active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return repository.Denied
+	}
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() != 1 {
-		return repository.Denied
-	}
-	if r == model.Super && !on {
+	if r == model.Super && !on && active {
 		if err := requireSuper(ctx, tx); err != nil {
 			return err
 		}
@@ -78,15 +90,19 @@ func (a *AuthService) SetSuspended(ctx context.Context, subject string, target i
 		if !p.Has(model.Admin) {
 			return repository.Denied
 		}
-		tag, err := tx.Exec(ctx, `UPDATE users SET suspended=$2 WHERE id=$1 AND deleted_at IS NULL AND suspended<>$2 AND ($3 OR NOT roles && '{ADMIN,SUPER_ADMIN}'::app_role[])`, target, on, p.Has(model.Super))
+		var super bool
+		err := tx.QueryRow(ctx, `UPDATE users SET suspended=$2 WHERE id=$1 AND deleted_at IS NULL AND suspended<>$2 AND ($3 OR NOT roles && '{ADMIN,SUPER_ADMIN}'::app_role[])
+ RETURNING 'SUPER_ADMIN'=ANY(roles)`, target, on, p.Has(model.Super)).Scan(&super)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return repository.Denied
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() != 1 {
-			return repository.Denied
-		}
-		if err := requireSuper(ctx, tx); err != nil {
-			return err
+		if super && on {
+			if err := requireSuper(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if err := repository.Audit(ctx, tx, p.ID, "suspension", "user", target, map[string]bool{"suspended": on}); err != nil {
 			return err
@@ -137,7 +153,23 @@ func (a *AuthService) Review(ctx context.Context, subject string, id int64, next
 	})
 }
 func (a *AuthService) Assign(ctx context.Context, subject string, venue, target int64, on bool) error {
-	return a.change(ctx, subject, func(tx pgx.Tx, p model.Principal) error {
+	return pgx.BeginFunc(ctx, a.server.DB.Pool, func(tx pgx.Tx) error {
+		if err := repository.SetLockTimeout(ctx, tx); err != nil {
+			return err
+		}
+		// Serialize writes to this user's assignments before touching any venue.
+		var has bool
+		err := tx.QueryRow(ctx, "SELECT 'VERIFIER'=ANY(roles) FROM users WHERE id=$1 AND deleted_at IS NULL FOR NO KEY UPDATE", target).Scan(&has)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return repository.Denied
+		}
+		if err != nil {
+			return err
+		}
+		p, err := repository.ReadPrincipal(ctx, tx, subject)
+		if err != nil {
+			return err
+		}
 		if err := repository.Scope(ctx, tx, p, venue, model.Owner); err != nil {
 			return err
 		}
@@ -152,8 +184,8 @@ func (a *AuthService) Assign(ctx context.Context, subject string, venue, target 
 		if tag.RowsAffected() != 1 {
 			return repository.Denied
 		}
-		var has, needed bool
-		err = tx.QueryRow(ctx, `SELECT 'VERIFIER'=ANY(roles),EXISTS(SELECT FROM verifier_assignments WHERE user_id=$1) FROM users WHERE id=$1 FOR UPDATE`, target).Scan(&has, &needed)
+		var needed bool
+		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM verifier_assignments WHERE user_id=$1)", target).Scan(&needed)
 		if err != nil {
 			return err
 		}

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/sriniously/go-boilerplate/internal/server"
+	"github.com/harmansingh16/mrs/internal/server"
 
 	"github.com/labstack/echo/v4"
 )

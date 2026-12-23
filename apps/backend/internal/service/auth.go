@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
+
 	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/clerk/clerk-sdk-go/v2/user"
+	"github.com/harmansingh16/mrs/internal/lib/job"
+	"github.com/harmansingh16/mrs/internal/repository"
+	"github.com/harmansingh16/mrs/internal/server"
 	"github.com/jackc/pgx/v5"
-	"github.com/sriniously/go-boilerplate/internal/lib/job"
-	"github.com/sriniously/go-boilerplate/internal/repository"
-	"github.com/sriniously/go-boilerplate/internal/server"
-	"time"
 )
 
 type AuthService struct{ server *server.Server }
@@ -67,9 +68,6 @@ func syncRoles(ctx context.Context, tx pgx.Tx, id int64) error {
 }
 func (a *AuthService) process(_ context.Context, j job.Job) job.Result {
 	return job.Result{Apply: func(ctx context.Context, tx pgx.Tx) error {
-		if err := repository.Guard(ctx, tx); err != nil {
-			return err
-		}
 		var e event
 		err := tx.QueryRow(ctx, "UPDATE webhook_events SET processed_at=now() WHERE id=$1 AND provider='clerk' AND processed_at IS NULL RETURNING payload", j.Reference).Scan(&e)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -95,7 +93,7 @@ func (a *AuthService) process(_ context.Context, j job.Job) job.Result {
  VALUES($1,$2,$3,CASE WHEN $4 THEN now() END)
  ON CONFLICT(clerk_id) DO UPDATE SET display_name=excluded.display_name,profile_time=excluded.profile_time,deleted_at=excluded.deleted_at
  WHERE users.deleted_at IS NULL AND ($4 OR users.profile_time<excluded.profile_time)
- RETURNING id,'SUPER_ADMIN'=ANY(roles)`, e.Data.ID, e.Data.Name, e.Data.Updated, deleted).Scan(&id, &super)
+ RETURNING id,'SUPER_ADMIN'=ANY(roles) AND NOT suspended`, e.Data.ID, e.Data.Name, e.Data.Updated, deleted).Scan(&id, &super)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

@@ -3,12 +3,12 @@ package router
 import (
 	"net/http"
 
+	"github.com/harmansingh16/mrs/internal/handler"
+	"github.com/harmansingh16/mrs/internal/middleware"
+	"github.com/harmansingh16/mrs/internal/server"
+	"github.com/harmansingh16/mrs/internal/service"
 	"github.com/labstack/echo/v4"
 	echoMiddleware "github.com/labstack/echo/v4/middleware"
-	"github.com/sriniously/go-boilerplate/internal/handler"
-	"github.com/sriniously/go-boilerplate/internal/middleware"
-	"github.com/sriniously/go-boilerplate/internal/server"
-	"github.com/sriniously/go-boilerplate/internal/service"
 	"golang.org/x/time/rate"
 )
 

@@ -1,7 +1,7 @@
 package router
 
 import (
-	"github.com/sriniously/go-boilerplate/internal/handler"
+	"github.com/harmansingh16/mrs/internal/handler"
 
 	"github.com/labstack/echo/v4"
 )

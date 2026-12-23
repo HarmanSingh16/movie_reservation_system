@@ -3,20 +3,37 @@ package repository
 import (
 	"context"
 	"errors"
+
+	"github.com/harmansingh16/mrs/internal/errs"
+	"github.com/harmansingh16/mrs/internal/model"
 	"github.com/jackc/pgx/v5"
-	"github.com/sriniously/go-boilerplate/internal/errs"
-	"github.com/sriniously/go-boilerplate/internal/model"
 )
 
 var Denied = errs.NewForbiddenError("Access denied", false)
 
-func Guard(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, "SET LOCAL lock_timeout='500ms'; SELECT singleton FROM privilege_guard FOR UPDATE")
+func SetLockTimeout(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, "SET LOCAL lock_timeout='500ms'")
 	return err
 }
+
+func Guard(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, "SELECT singleton FROM privilege_guard FOR UPDATE")
+	return err
+}
+
 func Principal(ctx context.Context, tx pgx.Tx, subject string) (p model.Principal, err error) {
+	return scanPrincipal(tx.QueryRow(ctx, principalQuery+" FOR NO KEY UPDATE", subject))
+}
+
+func ReadPrincipal(ctx context.Context, tx pgx.Tx, subject string) (model.Principal, error) {
+	return scanPrincipal(tx.QueryRow(ctx, principalQuery, subject))
+}
+
+const principalQuery = "SELECT id, roles::text[], suspended OR deleted_at IS NOT NULL FROM users WHERE clerk_id=$1"
+
+func scanPrincipal(row pgx.Row) (p model.Principal, err error) {
 	var disabled bool
-	err = tx.QueryRow(ctx, "SELECT id,roles::text[],suspended OR deleted_at IS NOT NULL FROM users WHERE clerk_id=$1 FOR UPDATE", subject).Scan(&p.ID, &p.Roles, &disabled)
+	err = row.Scan(&p.ID, &p.Roles, &disabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = &errs.HTTPError{Status: 409, Code: "ACCOUNT_PROVISIONING_PENDING", Message: "Account provisioning pending"}
 	}
