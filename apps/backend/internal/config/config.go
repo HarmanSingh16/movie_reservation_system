@@ -46,6 +46,7 @@ type DatabaseConfig struct {
 }
 
 type IntegrationConfig struct {
+	TMDBToken    string `koanf:"tmdb_token"`
 	ResendAPIKey string `koanf:"resend_api_key"`
 }
 

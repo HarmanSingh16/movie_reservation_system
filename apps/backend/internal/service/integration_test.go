@@ -36,12 +36,18 @@ func TestIdentity(t *testing.T) {
 	a := service.NewAuthService(s)
 	services := &service.Services{Auth: a}
 	r := router.NewRouter(s, handler.NewHandlers(s, services), services)
+	public := map[string]string{
+		"/api/v1/webhooks/clerk": "POST",
+		"/api/v1/movies":         "GET", "/api/v1/cinemas": "GET",
+		"/api/v1/shows": "GET", "/api/v1/shows/:id/seats": "GET",
+	}
 	for _, route := range r.Routes() {
 		if strings.HasPrefix(route.Path, "/api/v1/") {
-			require.Equal(t, "/api/v1/webhooks/clerk", route.Path)
-			require.Equal(t, "POST", route.Method)
+			require.Equal(t, public[route.Path], route.Method)
+			delete(public, route.Path)
 		}
 	}
+	require.Empty(t, public)
 	send := func(id, subject, kind, name string, ts int, valid bool) {
 		body := fmt.Sprintf(`{"type":"user.%s","timestamp":%d,"data":{"id":"%s","first_name":"%s"}}`, kind, ts, subject, name)
 		now := time.Now()

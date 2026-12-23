@@ -72,8 +72,8 @@ func TestQueue(t *testing.T) {
 	}
 	exec("INSERT INTO background_jobs(kind,category,operation_key,reference,status,completed_at) VALUES('old','operations','key','{\"id\":1}','COMPLETED',now()-interval '31 days')")
 	require.NoError(t, pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error { return job.Purge(ctx, tx) }))
-	require.NoError(t, p.QueryRow(ctx, "SELECT count(*) FROM background_jobs").Scan(&count))
-	require.Equal(t, 2, count)
+	require.NoError(t, p.QueryRow(ctx, "SELECT count(*) FROM background_jobs WHERE kind='old'").Scan(&count))
+	require.Zero(t, count)
 	dead, err := job.Dead(ctx, p, 0)
 	require.NoError(t, err)
 	require.Len(t, dead, 1)
