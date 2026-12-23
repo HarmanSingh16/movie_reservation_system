@@ -13,11 +13,11 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
-      "@boilerplate/openapi": path.resolve(
+      "@mrs/openapi": path.resolve(
         __dirname,
         "../../packages/openapi/src"
       ),
-      "@boilerplate/zod": path.resolve(__dirname, "../../packages/zod/src"),
+      "@mrs/zod": path.resolve(__dirname, "../../packages/zod/src"),
     },
   },
 });

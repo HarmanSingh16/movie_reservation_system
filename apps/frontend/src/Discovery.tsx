@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { apiContract } from "@boilerplate/openapi/contracts";
+import { apiContract } from "@mrs/openapi/contracts";
 import { initClient, type ClientInferRequest, type ClientInferResponses } from "@ts-rest/core";
 import { API_URL } from "@/config/env";
 import "./discovery.css";

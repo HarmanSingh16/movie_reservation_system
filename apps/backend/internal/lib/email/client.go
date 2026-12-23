@@ -37,7 +37,7 @@ func (c *Client) SendEmail(to, subject string, templateName Template, data map[s
 	}
 
 	params := &resend.SendEmailRequest{
-		From:    fmt.Sprintf("%s <%s>", "Boilerplate", "onboarding@resend.dev"),
+		From:    "Movie Reservation System <onboarding@resend.dev>",
 		To:      []string{to},
 		Subject: subject,
 		Html:    body.String(),

@@ -1,7 +1,7 @@
 {
-  "name": "@boilerplate/zod",
+  "name": "@mrs/zod",
   "version": "1.0.0",
-  "description": "Package which exports all Boilerplate zod schemas and types",
+  "description": "Shared Zod schemas for the Movie Reservation System",
   "type": "module",
   "scripts": {
     "build": "tsc && tsc-alias",

@@ -87,7 +87,7 @@ func LoadConfig() (*Config, error) {
 	}
 
 	// Override service name and environment from primary config
-	mainConfig.Observability.ServiceName = "boilerplate"
+	mainConfig.Observability.ServiceName = "movie-reservation-system"
 	mainConfig.Observability.Environment = mainConfig.Primary.Env
 
 	// Validate observability config

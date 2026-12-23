@@ -1,5 +1,5 @@
 import { API_URL } from "@/config/env";
-import { apiContract } from "@boilerplate/openapi/contracts";
+import { apiContract } from "@mrs/openapi/contracts";
 import { useAuth } from "@clerk/react";
 import { initClient } from "@ts-rest/core";
 import axios, {

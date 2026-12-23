@@ -1,6 +1,6 @@
-# Go Boilerplate
+# Movie Reservation System
 
-A production-ready monorepo template for building scalable web applications with Go backend and TypeScript frontend. Built with modern best practices, clean architecture, and comprehensive tooling.
+A movie reservation system with a Go API, PostgreSQL, and a React frontend. Browse screenings, check seat availability, and reserve seats through the booking service.
 
 ## Features
 
@@ -18,9 +18,10 @@ A production-ready monorepo template for building scalable web applications with
 ## Project Structure
 
 ```
-go-boilerplate/
+movie_reservation_system/
 ├── apps/backend/          # Go backend application
-├── packages/         # Frontend packages (React, Vue, etc.)
+├── apps/frontend/     # React frontend
+├── packages/         # Shared contracts, schemas, and email templates
 ├── package.json      # Monorepo configuration
 ├── turbo.json        # Turborepo configuration
 └── README.md         # This file
@@ -38,8 +39,8 @@ go-boilerplate/
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/harmansingh16/mrs.git
-cd go-boilerplate
+git clone https://github.com/HarmanSingh16/movie_reservation_system.git
+cd movie_reservation_system
 ```
 
 2. Install dependencies:
@@ -48,13 +49,12 @@ cd go-boilerplate
 bun install
 
 # Install backend dependencies
-cd apps/backend
-go mod download
+(cd apps/backend && go mod download)
 ```
 
 3. Set up environment variables:
 ```bash
-cp apps/backend/.env.example apps/backend/.env
+cp apps/backend/.env.sample apps/backend/.env
 # Edit apps/backend/.env with your configuration
 ```
 
@@ -93,25 +93,25 @@ task tidy              # Format code and manage dependencies
 
 # Frontend commands (from root directory)
 bun dev                # Start development servers
-bun build              # Build all packages
-bun lint               # Lint all packages
+bun run build          # Build all packages
+bun run lint           # Lint all packages
 ```
 
 ### Environment Variables
 
 The backend uses environment variables prefixed with `MRS_`. Key variables include:
 
-- `MRS_DATABASE_*` - PostgreSQL connection settings
-- `MRS_SERVER_*` - Server configuration
-- `MRS_AUTH_*` - Authentication settings
-- `MRS_EMAIL_*` - Email service configuration
-- `MRS_OBSERVABILITY_*` - Monitoring settings
+- `MRS_DATABASE.*` for PostgreSQL connection settings
+- `MRS_SERVER.*` for server configuration
+- `MRS_AUTH.*` for Clerk authentication
+- `MRS_INTEGRATION.*` for Resend and TMDB
+- `MRS_OBSERVABILITY.*` for monitoring settings
 
-See `apps/backend/.env.example` for a complete list.
+See `apps/backend/.env.sample` for a complete list.
 
 ## Architecture
 
-This boilerplate follows clean architecture principles:
+The backend is organized into these layers.
 
 - **Handlers**: HTTP request/response handling
 - **Services**: Business logic implementation
