@@ -3,12 +3,14 @@ package job
 import (
 	"context"
 	"errors"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/rs/zerolog"
 	"math/rand/v2"
 	"sync"
 	"time"
+
+	"github.com/harmansingh16/mrs/internal/logger"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/rs/zerolog"
 )
 
 type Handler func(context.Context, Job) Result
@@ -21,7 +23,7 @@ type Workers struct {
 }
 
 func (w *Workers) Start() {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(logger.WithQuietDatabaseLogs(context.Background()))
 	w.stop = cancel
 	for cat, n := range map[Category]int{Financial: 2, Operations: 1, Notification: 2} {
 		for range n {
@@ -64,7 +66,7 @@ func (w *Workers) poll(ctx context.Context, cat Category) {
 	}
 }
 func (w *Workers) run(j Job) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(logger.WithQuietDatabaseLogs(context.Background()), 20*time.Second)
 	defer cancel()
 	r := Result{Permanent: true}
 	if j.Kind == "retention" {
