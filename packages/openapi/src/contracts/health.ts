@@ -1,6 +1,6 @@
 import { initContract } from "@ts-rest/core";
 import { z } from "zod";
-import { ZHealthResponse } from "@boilerplate/zod";
+import { ZHealthResponse } from "@mrs/zod";
 
 const c = initContract();
 const responses = { 200: ZHealthResponse, 503: ZHealthResponse };

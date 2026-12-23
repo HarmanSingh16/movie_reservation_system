@@ -38,8 +38,8 @@ export const OpenAPI = Object.assign(
       openapi: "3.0.2",
       info: {
         version: "1.0.0",
-        title: "Boilerplate REST API - Documentation",
-        description: "Boilerplate REST API - Documentation",
+        title: "Movie Reservation System API",
+        description: "Movie Reservation System API",
       },
       servers: [
         {

@@ -6,6 +6,7 @@ import {
   UserButton,
 } from "@clerk/react";
 import { CLERK_PUBLISHABLE_KEY } from "@/config/env";
+import { Discovery } from "@/Discovery";
 
 export default function App() {
   return (
@@ -24,6 +25,7 @@ export default function App() {
       ) : (
         <p>Sign-in is unavailable.</p>
       )}
+      <Discovery />
     </main>
   );
 }

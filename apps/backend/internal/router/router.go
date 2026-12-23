@@ -85,6 +85,12 @@ func NewRouter(s *server.Server, h *handler.Handlers, services *service.Services
 	if services != nil {
 		router.Group("/api/v1").POST("/webhooks/clerk", handler.Clerk(s.Config.Auth.WebhookSecret, services.Auth))
 	}
+	discovery := handler.Discovery{Server: s}
+	public := router.Group("/api/v1")
+	public.GET("/movies", discovery.Movies)
+	public.GET("/cinemas", discovery.Cinemas)
+	public.GET("/shows", discovery.Shows)
+	public.GET("/shows/:id/seats", discovery.Seats)
 
 	return router
 }
