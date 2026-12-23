@@ -18,7 +18,7 @@ A production-ready monorepo template for building scalable web applications with
 ## Project Structure
 
 ```
-go-boilerplate/
+mrs/
 ├── apps/backend/          # Go backend application
 ├── packages/         # Frontend packages (React, Vue, etc.)
 ├── package.json      # Monorepo configuration
@@ -39,7 +39,7 @@ go-boilerplate/
 1. Clone the repository:
 ```bash
 git clone https://github.com/harmansingh16/mrs.git
-cd go-boilerplate
+cd mrs
 ```
 
 2. Install dependencies:

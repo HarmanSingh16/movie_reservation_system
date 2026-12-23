@@ -8,7 +8,7 @@ This backend follows clean architecture principles with clear separation of conc
 
 ```
 backend/
-├── cmd/go-boilerplate/        # Application entry point
+├── cmd/mrs/        # Application entry point
 ├── internal/                  # Private application code
 │   ├── config/               # Configuration management
 │   ├── database/             # Database connections and migrations
@@ -104,7 +104,7 @@ Configuration is managed through environment variables with the `MRS_` prefix:
 
 - Set `MRS_AUTH.WEBHOOK_SECRET` to the Clerk signing secret for `POST /api/v1/webhooks/clerk`.
 - Set `MRS_AUTH.SECRET_KEY` to publish application roles to Clerk metadata.
-- After Clerk provisions the operator's identity, run `BOOTSTRAP_CLERK_ID=user_… go run ./cmd/go-boilerplate bootstrap-super-admin` from this directory to grant the first super admin role.
+- After Clerk provisions the operator's identity, run `BOOTSTRAP_CLERK_ID=user_… go run ./cmd/mrs bootstrap-super-admin` from this directory to grant the first super admin role.
 
 Protected application routes are disabled pending decision 6.5 on revoking access for existing Clerk sessions.
 

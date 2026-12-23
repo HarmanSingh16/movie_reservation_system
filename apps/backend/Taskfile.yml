@@ -19,9 +19,9 @@ tasks:
     internal: true
 
   run:
-    desc: run the cmd/go-boilerplate application
+    desc: run the cmd/mrs application
     cmds:
-    - go run ./cmd/go-boilerplate serve
+    - go run ./cmd/mrs serve
 
   migrations:new:
     desc: create a new database migration
@@ -42,7 +42,7 @@ tasks:
     deps: [ confirm ]
     cmds:
     - echo 'Running up migrations...'
-    - go run ./cmd/go-boilerplate migrate up
+    - go run ./cmd/mrs migrate up
 
   tidy:
     desc: format all .go files, and tidy and vendor module dependencies
