@@ -6,6 +6,7 @@ CREATE TABLE webhook_events (
 );
 CREATE TYPE job_category AS ENUM ('financial','operations','notification');
 CREATE TYPE job_status AS ENUM ('PENDING','PROCESSING','RETRY_PENDING','COMPLETED','DEAD');
+
 CREATE TABLE background_jobs (
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  kind text NOT NULL, category job_category NOT NULL, operation_key text NOT NULL,
@@ -18,6 +19,7 @@ CREATE TABLE background_jobs (
  CHECK ((status='PROCESSING')=(lease_until IS NOT NULL)),
  CHECK ((status='COMPLETED')=(completed_at IS NOT NULL))
 );
+
 CREATE INDEX jobs_due ON background_jobs(category,next_run,id) WHERE status IN ('PENDING','RETRY_PENDING');
 CREATE INDEX jobs_expired ON background_jobs(category,lease_until) WHERE status='PROCESSING';
 CREATE INDEX jobs_cleanup ON background_jobs(completed_at) WHERE status='COMPLETED';
