@@ -13,9 +13,21 @@ const error = z.object({
 
 const c = initContract();
 
+export { commerceContract } from "./commerce.js";
+
 export const apiContract = c.router({
   Health: healthContract,
   Discovery: discoveryContract,
+  razorpayWebhook: {
+    method: "POST",
+    path: "/api/v1/webhooks/razorpay",
+    headers: z.object({
+      "x-razorpay-event-id": z.string().min(1).max(200),
+      "x-razorpay-signature": z.string(),
+    }),
+    body: z.object({ event: z.string().min(1) }).passthrough(),
+    responses: { 200: z.object({ accepted: z.literal(true) }), 400: error, 401: error, 429: error, 503: error },
+  },
   clerkWebhook: {
     method: "POST",
     path: "/api/v1/webhooks/clerk",

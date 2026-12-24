@@ -260,6 +260,9 @@ func (r *Reservations) ExpiryJob(ctx context.Context, _ job.Job) job.Result {
 		if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&at); err != nil {
 			return err
 		}
-		return repository.ExpireOwners(ctx, tx, show, []int64{id}, at)
+		if err := repository.ExpireOwners(ctx, tx, show, []int64{id}, at); err != nil {
+			return err
+		}
+		return enqueueHoldCancellationNotice(ctx, tx, id)
 	}}
 }

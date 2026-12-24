@@ -2,18 +2,15 @@ import { useEffect, useState, type FormEvent } from "react";
 import { apiContract } from "@mrs/openapi/contracts";
 import { initClient, type ClientInferRequest, type ClientInferResponses } from "@ts-rest/core";
 import { API_URL } from "@/config/env";
+import { SeatCheckout } from "@/Checkout";
+import { formatMoney as money } from "@/api/commerce";
 import "./discovery.css";
 
 const api = initClient(apiContract, { baseUrl: API_URL, baseHeaders: {} }).Discovery;
 type Filters = NonNullable<ClientInferRequest<typeof apiContract.Discovery.shows>["query"]>;
 type Results = ClientInferResponses<typeof apiContract.Discovery.shows, 200>["body"];
 type SeatMap = ClientInferResponses<typeof apiContract.Discovery.seats, 200>["body"];
-function money(minor: number, currency: string) {
-  const format = new Intl.NumberFormat(undefined, { style: "currency", currency });
-  return format.format(minor / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
-}
-
-function SeatPicker({ show }: { show: Results["items"][number] }) {
+function SeatPicker({ show, checkout }: { show: Results["items"][number]; checkout: boolean }) {
   const [map, setMap] = useState<SeatMap>();
   const [selected, setSelected] = useState<number[]>([]);
   const [refresh, setRefresh] = useState(0);
@@ -73,12 +70,16 @@ function SeatPicker({ show }: { show: Results["items"][number] }) {
         {chosen.length > 0 && <p aria-live="polite">
           {chosen.map((seat) => ` ${seat.row}${seat.label}`.trim()).join(", ")} · {money(chosen.reduce((sum, seat) => sum + seat.amount, 0), map.currency)}
         </p>}
+        {checkout && <SeatCheckout show={show.id} seats={chosen} refresh={() => {
+          setLoading(true);
+          setRefresh((value) => value + 1);
+        }} />}
       </>}
     </section>
   );
 }
 
-export function Discovery() {
+export function Discovery({ checkout = false }: { checkout?: boolean }) {
   const [filters, setFilters] = useState<Filters>({ limit: 20, offset: 0 });
   const [results, setResults] = useState<Results>();
   const [open, setOpen] = useState<number>();
@@ -165,7 +166,7 @@ export function Discovery() {
                 onClick={() => setOpen(open === show.id ? undefined : show.id)}>
                 {open === show.id ? "Close seat map" : "View seats"}
               </button>
-              {open === show.id && <SeatPicker show={show} />}
+              {open === show.id && <SeatPicker show={show} checkout={checkout} />}
             </li>
           ))}
         </ul>

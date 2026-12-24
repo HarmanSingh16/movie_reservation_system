@@ -243,3 +243,35 @@ Log levels:
 ## License
 
 See the parent project's LICENSE file.
+
+## Phase 3 commerce
+
+Protected checkout, booking, admission and cancellation routes are disabled in
+the router and frontend while Clerk Decision 6.5 and Razorpay Test Mode
+verification are outstanding. The published OpenAPI document lists the signed
+Razorpay webhook. The protected contract lives in `packages/openapi/src/contracts/commerce.ts`.
+
+Use disposable PostgreSQL for local verification. Apply migrations through 008
+with the migration command. Run `go test -tags=integration,recovery -count=1 ./...`
+from this directory with Docker available. The recovery-tagged test uses
+Toxiproxy to delay and disconnect PostgreSQL, then kills a disposable worker
+process with an active inbox lease. Payment and refund response-loss tests use
+fixtures at the gateway interface.
+
+Configure the Test Mode key ID, secret and webhook signing secret using the
+variables in `.env.sample`. Configure [automatic capture](https://razorpay.com/docs/payments/payments/capture-settings/) in the Test Mode
+dashboard and subscribe to `payment.authorized`, `payment.captured`,
+`payment.failed` and `order.paid` on `POST /api/v1/webhooks/razorpay`. Use a
+separate Test Mode account or isolated inventory for verification. Configure
+the admission window and customer cancellation cutoff before enabling sales.
+
+For an ambiguous order response, the worker [looks up the stored receipt](https://razorpay.com/docs/api/orders/fetch-all/).
+A missing lookup leaves the attempt unresolved. Seat protection still ends
+on schedule. Investigate dead reconciliation jobs and match the receipt against
+the provider before requeueing work. Refund processing checks existing refunds
+before submission and uses the persisted receipt as the provider idempotency
+key. Enable refund resubmission only for a merchant account where Razorpay
+supports [idempotent normal refunds](https://razorpay.com/docs/api/refunds/create-normal/#idempotency). Otherwise, ambiguous refund submissions
+enter review when the lookup window expires. Review cases retain the original
+charge and refund amount. Notification retries are independent of payment
+jobs. A lost email acknowledgement can result in duplicate delivery.

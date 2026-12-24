@@ -46,8 +46,15 @@ type DatabaseConfig struct {
 }
 
 type IntegrationConfig struct {
-	TMDBToken    string `koanf:"tmdb_token"`
-	ResendAPIKey string `koanf:"resend_api_key"`
+	AdmissionBeforeMinutes    int    `koanf:"admission_before_minutes" validate:"min=0,max=1440"`
+	AdmissionAfterMinutes     int    `koanf:"admission_after_minutes" validate:"min=0,max=1440"`
+	CancellationBeforeMinutes int    `koanf:"cancellation_before_minutes" validate:"min=0,max=10080"`
+	RazorpayKey               string `koanf:"razorpay_key"`
+	RazorpaySecret            string `koanf:"razorpay_secret"`
+	RazorpayRefundIdempotency bool   `koanf:"razorpay_refund_idempotency"`
+	RazorpayWebhookSecret     string `koanf:"razorpay_webhook_secret"`
+	TMDBToken                 string `koanf:"tmdb_token"`
+	ResendAPIKey              string `koanf:"resend_api_key"`
 }
 
 type AuthConfig struct {

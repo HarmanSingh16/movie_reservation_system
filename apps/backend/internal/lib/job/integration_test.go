@@ -19,6 +19,9 @@ func TestQueue(t *testing.T) {
 	db, closeDB := fixture.SetupTestDB(t)
 	defer closeDB()
 	p, ctx := db.Pool, context.Background()
+	// Keep this queue test scoped to the jobs it creates.
+	_, err := p.Exec(ctx, "DELETE FROM background_jobs WHERE kind='finance_scan'")
+	require.NoError(t, err)
 	add := func(tx pgx.Tx) error {
 		return job.Receive(ctx, tx, "test", "evt", []byte("{}"), job.Financial, "charge")
 	}

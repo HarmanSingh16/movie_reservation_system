@@ -27,8 +27,12 @@ type Job struct {
 }
 
 func Enqueue(ctx context.Context, tx pgx.Tx, cat Category, kind, key string, id int64) error {
-	_, err := tx.Exec(ctx, `INSERT INTO background_jobs(category,kind,operation_key,reference)
- VALUES($1,$2,$3,jsonb_build_object('id',$4::bigint)) ON CONFLICT(kind,operation_key) DO NOTHING`, cat, kind, key, id)
+	return EnqueueAfter(ctx, tx, cat, kind, key, id, 0)
+}
+
+func EnqueueAfter(ctx context.Context, tx pgx.Tx, cat Category, kind, key string, id int64, delay time.Duration) error {
+	_, err := tx.Exec(ctx, `INSERT INTO background_jobs(category,kind,operation_key,reference,next_run)
+ VALUES($1,$2,$3,jsonb_build_object('id',$4::bigint),clock_timestamp()+$5::interval) ON CONFLICT(kind,operation_key) DO NOTHING`, cat, kind, key, id, delay)
 	return err
 }
 
