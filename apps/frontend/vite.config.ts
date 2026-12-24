@@ -9,6 +9,7 @@ export default defineConfig({
 
   server: {
     port: 3000,
+    allowedHosts: ["b42d-202-131-146-230.ngrok-free.app"]
   },
   resolve: {
     alias: {
