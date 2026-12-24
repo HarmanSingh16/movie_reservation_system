@@ -69,7 +69,7 @@ func New(cfg *config.Config, logger *zerolog.Logger, loggerService *loggerConfig
 	pgxPoolConfig.ConnConfig.RuntimeParams["timezone"] = "UTC"
 	// Add New Relic PostgreSQL instrumentation
 	if loggerService != nil && loggerService.GetApplication() != nil {
-		pgxPoolConfig.ConnConfig.Tracer = nrpgx5.NewTracer()
+		pgxPoolConfig.ConnConfig.Tracer = nrpgx5.NewTracer(nrpgx5.WithQueryParameters(false))
 	}
 
 	if cfg.Primary.Env == "local" {

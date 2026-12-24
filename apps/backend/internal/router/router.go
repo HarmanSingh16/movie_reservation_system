@@ -12,6 +12,9 @@ import (
 	"golang.org/x/time/rate"
 )
 
+// Protected commerce requires the Clerk stale-session decision and Phase 3 verification.
+const protectedCommerceEnabled = false
+
 func NewRouter(s *server.Server, h *handler.Handlers, services *service.Services) *echo.Echo {
 	middlewares := middleware.NewMiddlewares(s)
 
@@ -81,9 +84,17 @@ func NewRouter(s *server.Server, h *handler.Handlers, services *service.Services
 	// register system routes
 	registerSystemRoutes(router, h)
 
+	// Decision 6.5 blocks protected commerce routes. Only public discovery and signed integrations are mounted.
 	// register versioned routes
 	if services != nil {
-		router.Group("/api/v1").POST("/webhooks/clerk", handler.Clerk(s.Config.Auth.WebhookSecret, services.Auth))
+		integrations := router.Group("/api/v1/webhooks")
+		integrations.POST("/clerk", handler.Clerk(s.Config.Auth.WebhookSecret, services.Auth))
+		if services.Payments != nil {
+			integrations.POST("/razorpay", handler.Razorpay(s.Config.Integration.RazorpayWebhookSecret, services.Payments))
+		}
+		if protectedCommerceEnabled {
+			registerCommerceRoutes(router.Group("/api/v1", middlewares.Auth.RequireAuth), services)
+		}
 	}
 	discovery := handler.Discovery{Server: s}
 	public := router.Group("/api/v1")
@@ -93,4 +104,19 @@ func NewRouter(s *server.Server, h *handler.Handlers, services *service.Services
 	public.GET("/shows/:id/seats", discovery.Seats)
 
 	return router
+}
+
+func registerCommerceRoutes(group *echo.Group, services *service.Services) {
+	payments := handler.Payments{Payments: services.Payments, Reservations: services.Reservations}
+	admission := handler.Admission{Service: services.Admission}
+	group.POST("/reservations", payments.Reserve)
+	group.GET("/reservations", payments.ActiveHold)
+	group.POST("/reservations/:id/payments", payments.Start)
+	group.GET("/reservations/:id/status", payments.Status)
+	group.GET("/bookings", admission.Bookings)
+	group.GET("/bookings/:id/ticket", admission.Ticket)
+	group.POST("/bookings/:id/cancel", admission.CancelBooking)
+	group.POST("/tickets/redeem", admission.Redeem)
+	group.POST("/shows/:id/cancel", admission.CancelShow)
+	group.GET("/shows/:id/cancellation-status", admission.CancellationStatus)
 }

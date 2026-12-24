@@ -3,6 +3,11 @@
 package router_test
 
 import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -33,6 +38,7 @@ func TestPostgres(t *testing.T) {
 	log := zerolog.Nop()
 	s := fixture.CreateTestServer(&log, db)
 	s.Ready.Store(true)
+	s.Config.Integration.RazorpayWebhookSecret = "webhook-test-fixture"
 	services, err := service.NewServices(s, nil)
 	require.NoError(t, err)
 	r := router.NewRouter(s, handler.NewHandlers(s, services), services)
@@ -71,4 +77,41 @@ func TestPostgres(t *testing.T) {
 			}
 		})
 	}
+	t.Run("signed inbox and disabled protected routes", func(t *testing.T) {
+		const path = "/api/v1/webhooks/razorpay"
+		require.Contains(t, spec.Paths[path]["post"].Responses, "200")
+		raw := []byte(` {"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_fixture","order_id":"order_fixture","amount":90000,"currency":"INR","status":"captured","captured":true,"email":"private@fixture.invalid"}}}} `)
+		mac := hmac.New(sha256.New, []byte(s.Config.Integration.RazorpayWebhookSecret))
+		_, err := mac.Write(raw)
+		require.NoError(t, err)
+		signed := hex.EncodeToString(mac.Sum(nil))
+		ctx := context.Background()
+		var eventCount, jobCount int
+		for _, signature := range []string{"00", signed, signed} {
+			req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
+			req.Header.Set("X-Razorpay-Event-Id", "event_fixture")
+			req.Header.Set("X-Razorpay-Signature", signature)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			expected := http.StatusOK
+			if signature == "00" {
+				expected = http.StatusUnauthorized
+			}
+			require.Equal(t, expected, w.Code, w.Body.String())
+			require.NoError(t, db.Pool.QueryRow(ctx, `SELECT count(*) FROM webhook_events WHERE provider='razorpay'`).Scan(&eventCount))
+			if expected == http.StatusUnauthorized {
+				require.Zero(t, eventCount)
+			} else {
+				require.Equal(t, 1, eventCount)
+			}
+		}
+		require.NoError(t, db.Pool.QueryRow(ctx, `SELECT count(*) FROM background_jobs j JOIN webhook_events w
+   ON w.id=(j.reference->>'id')::bigint WHERE j.kind='payment_webhook' AND w.event_id='event_fixture'
+   AND w.processed_at IS NULL AND w.payload::text NOT LIKE '%private@fixture.invalid%'`).Scan(&jobCount))
+		require.Equal(t, 1, jobCount)
+		for _, route := range r.Routes() {
+			require.NotContains(t, []string{"/api/v1/reservations", "/api/v1/reservations/:id/payments", "/api/v1/bookings", "/api/v1/tickets/redeem"}, route.Path)
+		}
+	})
+
 }
