@@ -11,13 +11,13 @@ execution: code
 
 ## Goal Capsule
 
-**Objective** Guests can decide whether a screening has suitable seats, customers can reach their tickets quickly, and staff can go straight to the tools they need.
+**Objective** Guests can decide whether a screening has suitable seats, customers can reach their tickets quickly, and staff can go straight to the tools they need, including cinema and platform reports.
 
-**Product authority** This plan governs app-wide landing, navigation visibility, sign-in return, and workspace entry. The [Movie Reservation System plan](2026-12-21-1536-feat-movie-reservation-system-plan.md) governs booking, admission, and permissions.
+**Product authority** This plan governs app-wide landing, navigation visibility, sign-in return, and workspace entry. The [Movie Reservation System plan](2026-12-21-1536-feat-movie-reservation-system-plan.md) governs booking, admission, permissions, and reporting calculations.
 
 **Means** Reuse the existing browser destinations, Clerk account controls, and public seat map. Use server-owned reads for current workspace access and ticket shortcut eligibility (KTD1–KTD5).
 
-**Delivery** Three PRs cover public entry, customer navigation, and staff workspaces. The implementer owns code and verification. The operator enables protected navigation after the release gate passes.
+**Delivery** Four PRs cover public entry, customer navigation, staff workspaces, and dashboard reporting. Implement dashboard reporting on `codex/backend-reporting`. Verify the changes locally.
 
 [Implementation units](#implementation-units) · [Verification](#verification-contract) · [Definition of done](#definition-of-done)
 
@@ -74,6 +74,13 @@ The current header puts booking history, cinema ownership, and role-specific too
 - R17. Show owner, admission, or admin navigation according to the active workspace. Super admins use the admin workspace with their additional authorized actions.
 - R18. Provide **Browse movies** in the staff workspace to return to public discovery in the same signed-in session.
 
+**Dashboard reporting**
+
+- R19. Show cinema reports on the owner dashboard for the selected assigned cinema. Show platform-wide reports on the admin dashboard for admins and super admins.
+- R20. Give both dashboards an accessible start and end date picker. Show the applicable reporting timezone and let staff apply a date range or correct invalid dates.
+- R21. Show capacity, booked seats, admitted seats, sales, collections, completed refunds, net collections, and current outstanding refunds. Present financial figures by currency and label outstanding refunds as a current balance across dates.
+- R22. Distinguish loading, empty, request failure, and access denial. Clear obsolete data when the account, cinema, or applied date range changes.
+
 ### Navigation visibility
 
 | User state | Public landing or transition | Customer header | Account menu or workspace entry |
@@ -121,12 +128,16 @@ flowchart TD
 | AE8. | A customer's only qualifying booking is older than the bookings on the first history page. The screening starts while admission is still open. | **View ticket** opens that ticket before and after showtime. The shortcut disappears when admission closes. | R7, R8 |
 | AE9. | An approved owner opens the staff workspace before an admin assigns a cinema. | The owner workspace opens and explains that no cinema is assigned. | R12, R13 |
 | AE10. | An owner signs in with verifier saved as their last-used workspace from an earlier visit. Their account now has owner access only. | The general staff entry opens the owner workspace. With one workspace left, there is no switcher. An existing admission bookmark shows the access message. | R11–R16 |
+| AE11. | An owner applies a single-day date range, then changes the selected cinema while a report request is pending. | The dashboard shows the selected cinema's data in its local timezone. The earlier request cannot overwrite the new report. An owner with no assigned cinema sees the existing empty assignment state. | R19, R20, R22 |
+| AE12. | An admin selects a UTC date range that includes a refund completed after its original sale. Another refund remains unresolved. | The completed refund appears in the selected period. Net may be negative, currencies remain separate, and the outstanding refund is labeled as a current balance. | R19–R21 |
+| AE13. | A staff member enters a reversed date range, loses access, or switches accounts while a report is loading. | The picker identifies invalid dates before sending a request. Access denial clears the report, and responses from the previous account cannot populate the current dashboard. | R20, R22 |
 
 ### Scope Boundaries
 
-- This plan covers landing pages, global navigation, destination visibility, and transitions between the public site, customer account, and staff workspace.
+- This plan covers landing pages, global navigation, destination visibility, transitions between the public site and staff workspaces, and the reporting panels on the existing owner and admin dashboards.
 - Detailed discovery, checkout and recovery screens, booking management, ownership review, auditorium scheduling, ticket scanning, and admin operations belong to their respective flows.
 - Workspace-link handling starts when someone opens the link. Issuing invitations and granting staff access belong to staff administration.
+- Reporting uses the existing backend calculations. Exports, additional report dimensions, and deployment are deferred.
 
 <!-- ce-section: work-relationships -->
 ### How This Work Fits Together
@@ -155,6 +166,8 @@ This plan establishes the shared navigation for the broader frontend redesign. D
 - KTD5. **Use current local permissions for workspace discovery and entry.** Add a protected, non-cacheable `GET /api/v1/account/workspaces` through the existing auth service and operations contract. Derive the available workspace keys from the local principal and use existing venue scopes for specific destinations. Keep owner eligibility when no cinema is assigned and treat admin plus super-admin as one workspace. Check before mounting staff content, use the same read for the customer account entry, refresh on navigation and focus, and clear affected UI on denial or session change. Protected service reads and mutations continue to enforce authorization independently. **Covers R10–R17.**
 - KTD6. **Store the last successful workspace per account in the current browser.** Store only the workspace key and scope the preference to the signed-in account. Use it only after the current access response confirms it is eligible. A specific link wins for that visit and becomes last used only after successful entry. If storage is unavailable, use the chooser for multiple workspaces. **Covers R13–R16.**
 
+- KTD7. **Use the reporting API as the source of dashboard totals.** Reuse the authenticated frontend client and the shared reporting contract. Send the selected owner's cinema ID to the cinema endpoint. Use the platform endpoint in the admin workspace. The picker shows two inclusive calendar dates. Convert the displayed end date to the following calendar day for the API's exclusive `to` value, without shifting dates through UTC. Use the cinema timezone for owners and UTC for admins. Format exact minor-unit strings for display and keep each currency separate. **Covers R19–R22.**
+
 ### Routing and state boundaries
 
 | Destination | Source of access or eligibility | Browser behavior |
@@ -168,11 +181,11 @@ This plan establishes the shared navigation for the broader frontend redesign. D
 
 The customer shell can render while protected reads are in flight. Key those reads by current account, cancel or ignore obsolete responses, and clear previous-account data on sign-out or account change. Use a single account-scoped ticket preview in the shell. Refresh after known booking changes, on focus and on reaching the earliest displayed close time. Derive each deadline from the server's as-of and close times. Hide the expired shortcut while rechecking the eligible set, and refresh the upcoming list if a ticket becomes unavailable while the customer opens it. A temporary ticket-summary failure leaves Booking history available. For staff, remove a denied destination from the current view and recheck eligibility so the chooser and account menu use the current set.
 
-### Assumptions and release dependencies
+### Assumptions and dependencies
 
 - Workspace preference is browser-local (KTD6). Cross-device preference sync requires a separate product decision.
 - Use the local principal as the authority for workspace eligibility. The current header derives staff visibility from Clerk metadata.
-- The production web host must serve the frontend shell on direct loads of staff paths. Verify refresh and direct navigation in the actual deployment before exposing those URLs. Preserve existing customer links throughout deployment and stage additive backend and contract changes ahead of the frontend that consumes them.
+- Verify refresh and direct navigation in the local frontend and backend environment. Preserve existing customer links while adding protected routes.
 - Verify existing behavior with missing or pending account provisioning, unconfigured admission policy, and temporarily unavailable protected reads. Surface a recoverable state and avoid inferring eligibility from a failed read.
 
 ### Source anchors
@@ -200,7 +213,7 @@ The customer shell can render while protected reads are in flight. Key those rea
 
 ### PR2: Customer account and ticket navigation
 
-**Waits on** PR1 merge. Deploy the additive ticket endpoint before exposing the shortcut.
+**Waits on** PR1 merge. The shortcut requires the upcoming tickets API from U2.
 
 ### U2. Supply server-owned upcoming ticket eligibility
 
@@ -224,7 +237,7 @@ Backend implementation is tracked in the [master plan's upcoming tickets API](20
 
 ### PR3: Role workspaces and staff access
 
-**Waits on** PR2 merge for the shared account menu. Deploy the additive workspace endpoint before enabling the workspace entry. Verify direct loads before release.
+**Waits on** PR2 merge for the shared account menu. The workspace entry requires the workspace access API from U4.
 
 ### U4. Expose the current workspace set
 
@@ -246,6 +259,19 @@ Backend implementation is tracked in the [master plan's workspace access API](20
 - **Test scenarios** AE3–AE6 and AE9–AE10. Check direct refresh, legacy links, cancelled sign-in, changing one venue scope while retaining the role, browser Back after denial, a stale remembered workspace with several remaining choices, and sign-out followed by a different staff account.
 - **Verification** V1, V4, V5.
 
+### PR4. Dashboard reporting
+
+**Branch** Implement on `codex/backend-reporting`. It contains the reporting API at `064da4c`. Bring in the current owner and admin dashboard code from the application baseline at `e491a84` before wiring the panels. Coordinate shared dashboard edits with U5 when integrating the workspace shell.
+
+### U6. Wire reports into owner and admin dashboards
+
+- **Goal** Let cinema owners and platform admins review reporting totals for a date range from their existing dashboards.
+- **Requirements** R19–R22.
+- **Files** `apps/frontend/src/operations/OwnerDashboard.tsx`, `apps/frontend/src/operations/AdminDashboard.tsx`, the authenticated frontend API client, and adjacent operations components and styles. Use the types from `packages/openapi/src/contracts/reporting.ts` and expose the reporting contract through the existing package entry in `packages/openapi/src/contracts/index.ts`.
+- **Approach** Implement KTD7. Use `GET /api/v1/owner/cinemas/:id/reports` for the selected cinema and `GET /api/v1/admin/reports` for platform totals. Reuse a date range picker and report view across both dashboards. Show the applied dates and timezone with the results. Keep the owner cinema selector and existing dashboard actions available. Cancel or ignore responses from obsolete account, cinema, and date range requests.
+- **Test scenarios** AE11–AE13. Verify same-day ranges, inclusive end-date conversion across a month boundary, empty results, retry after a temporary failure, and keyboard interaction with the picker.
+- **Verification** V1, V4–V6.
+
 ---
 
 ## Verification Contract
@@ -256,18 +282,15 @@ Backend implementation is tracked in the [master plan's workspace access API](20
 | V2. Backend regression and integration | PR2 and PR3 | From `apps/backend` run `go test -count=1 ./...`, `go test -race -count=1 ./...`, and `go test -tags=integration -count=1 ./...` with the repo's test database prerequisites. |
 | V3. Shared API parity | PR2 and PR3 | From `packages/openapi` run `bun run gen`. Review matching updates to both generated OpenAPI files, then run V1 and V2 against the new contract. |
 | V4. Browser journeys | Each PR | Run the mapped acceptance examples in a frontend/backend environment with Clerk test accounts and seeded screenings. Capture pass/fail for guest, customer, owner, verifier, and multi-role paths as they become available. Check keyboard access, focus on transitions, and ticket and account navigation on a phone-sized viewport. |
-| V5. Protected route checks | PR2 and PR3 | Verify account and venue scope with eligible and ineligible accounts. Open legacy and new direct links and confirm denied requests expose no restricted data or actions. |
-
-### Delivery and rollback
-
-PR1 can ship independently. For PR2 and PR3, deploy additive server support before the consuming frontend and verify the prior frontend continues to use existing links and contracts. If a navigation regression appears, revert the affected frontend deployment first. Keep the additive backend endpoints in place until the frontend rollback is confirmed. If access checks fail, withhold the protected release and confirm the same result on direct links as through the account menu.
+| V5. Protected route checks | PR2–PR4 | Verify account and venue scope with eligible and ineligible accounts. Open legacy and new direct links and confirm denied requests expose no restricted data or actions. |
+| V6. Dashboard report parity | PR4 | In the local test environment, compare dashboard totals with both report responses for seeded owner and admin accounts. Check cinema-local and UTC boundaries, a completed refund in a later period, a current outstanding refund, and account or cinema switches while requests are in flight. |
 
 ---
 
 ## Definition of Done
 
-- The shipped experience meets R1–R18 and the ten acceptance examples, with per-PR verification evidence.
+- The implemented experience meets R1–R22 and AE1–AE13, with per-PR verification evidence.
 - Existing screening, reservation status, ticket, booking, and staff links resolve through sign-in and direct reload where applicable.
 - The startup path for the public site works without protected data. Workspace navigation reflects the current access response. Protected services enforce account and venue scope.
-- The protected rollout has the required authorization evidence and confirmed direct-load behavior.
+- Protected destinations pass local access and direct-load checks. Owner and admin dashboards show totals that match the reporting API for the applied range.
 - Generated contracts match both consumers. Remove experimental routes, duplicate menus, and unused scaffolding from the change.
