@@ -15,7 +15,10 @@ import (
 	echoMiddleware "github.com/labstack/echo/v4/middleware"
 )
 
-const maxSeatsPerHold = 6
+const (
+	maxSeatsPerHold           = 6
+	defaultReservationTimeout = 2 * time.Second
+)
 
 var invalidSelection = &errs.HTTPError{Status: 422, Code: "INVALID_SELECTION", Message: "Select between one and six valid seats"}
 var activeHold = &errs.HTTPError{Status: 409, Code: "ACTIVE_RESERVATION", Message: "You already have an active reservation for this show"}
@@ -40,11 +43,16 @@ func (*InventoryConflict) Error() string { return "Seat availability changed" }
 type Reservations struct {
 	auth           *AuthService
 	slots, waiters chan struct{}
+	timeout        time.Duration
 	rate           *echoMiddleware.RateLimiterMemoryStore
 }
 
 func NewReservations(auth *AuthService) *Reservations {
-	return &Reservations{auth: auth, slots: make(chan struct{}, 25), waiters: make(chan struct{}, 25),
+	timeout := time.Duration(auth.server.Config.Server.ReservationTimeoutSeconds) * time.Second
+	if timeout == 0 {
+		timeout = defaultReservationTimeout
+	}
+	return &Reservations{auth: auth, slots: make(chan struct{}, 25), waiters: make(chan struct{}, 25), timeout: timeout,
 		rate: echoMiddleware.NewRateLimiterMemoryStoreWithConfig(echoMiddleware.RateLimiterMemoryStoreConfig{
 			Rate: 10.0 / 60, Burst: 10, ExpiresIn: 2 * time.Minute,
 		})}
@@ -85,7 +93,7 @@ func (r *Reservations) Reserve(ctx context.Context, subject string, show int64, 
 	if !allowed {
 		return h, &RetryBooking{429, "RESERVATION_RATE_LIMIT", 6 * time.Second}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	if err = r.admit(ctx); err != nil {
 		return h, err

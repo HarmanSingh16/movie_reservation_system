@@ -24,13 +24,13 @@ export function TicketAdmission() {
       setBusy(false);
     }
   }
-  return <section aria-label="Ticket admission">
-    <h2>Verify admission</h2>
+  return <section className="management-panel" aria-labelledby="admission-title">
+    <h1 id="admission-title">Verify admission</h1>
     <form onSubmit={(event) => void submit(event)}>
       <label>Cinema ID<input name="cinema" inputMode="numeric" pattern="[1-9][0-9]*" required /></label>
       <label>Show ID<input name="show" inputMode="numeric" pattern="[1-9][0-9]*" required /></label>
       <label>Scan group QR code<input name="ticket" type="password" autoComplete="off" required /></label>
-      <button type="submit" disabled={busy}>Verify and admit</button>
+      <button className="primary-action" type="submit" disabled={busy}>Verify and admit</button>
     </form>
     {status && <p role="status">{status}</p>}
   </section>;

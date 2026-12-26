@@ -78,6 +78,14 @@ func TestInventoryReservationDiscovery(t *testing.T) {
 	require.NoError(t, err)
 	_, err = inv.CreateScreen(ctx, "first", cinema, "Unauthorized")
 	require.ErrorIs(t, err, repository.Denied)
+	_, err = pool.Exec(ctx, `INSERT INTO users(clerk_id,display_name,profile_time,roles)
+VALUES('unassigned-owner','Unassigned owner',1,'{CUSTOMER,OWNER}')`)
+	require.NoError(t, err)
+	owners, err := inv.ApprovedOwners(ctx, "admin", repository.Page{Limit: 20})
+	require.NoError(t, err)
+	require.Len(t, owners, 2)
+	_, err = inv.ApprovedOwners(ctx, "owner", repository.Page{Limit: 20})
+	require.ErrorIs(t, err, repository.Denied)
 
 	seats := []LayoutSeat{
 		{Row: "A", Label: "1", Category: "standard", RowPosition: 1, ColumnPosition: 1},
@@ -89,6 +97,25 @@ func TestInventoryReservationDiscovery(t *testing.T) {
 	require.NoError(t, err)
 	vOther, err := inv.PublishLayout(ctx, "owner", other, seats)
 	require.NoError(t, err)
+	venues, err := inv.OwnerCinemas(ctx, "owner")
+	require.NoError(t, err)
+	require.Len(t, venues, 2) // Includes the venue that existed before the inventory migration.
+	var configured *OwnerCinema
+	for i := range venues {
+		if venues[i].Name == "Central" {
+			configured = &venues[i]
+			break
+		}
+	}
+	require.NotNil(t, configured)
+	require.Equal(t, "Asia/Kolkata", configured.Timezone)
+	require.Len(t, configured.Screens, 2)
+	require.Equal(t, []string{"premium", "standard"}, configured.Screens[0].Layouts[0].Categories)
+	venues, err = inv.OwnerCinemas(ctx, "unassigned-owner")
+	require.NoError(t, err)
+	require.Empty(t, venues)
+	_, err = inv.OwnerCinemas(ctx, "first")
+	require.ErrorIs(t, err, repository.Denied)
 	local, _ := time.LoadLocation("Asia/Kolkata")
 	y, m, d := time.Now().In(local).AddDate(0, 0, 2).Date()
 	at := time.Date(y, m, d, 23, 30, 0, 0, local)
@@ -128,8 +155,14 @@ func TestInventoryReservationDiscovery(t *testing.T) {
 	require.Positive(t, show)
 	different := in
 	different.Screen, different.Layout = other, vOther
-	_, err = inv.Schedule(ctx, "owner", different)
+	const wall = "2006-01-02T15:04"
+	_, err = inv.ScheduleLocal(ctx, "unassigned-owner", different, at.Format(wall), different.Ends.Format(wall))
+	require.ErrorIs(t, err, repository.Denied)
+	localShow, err := inv.ScheduleLocal(ctx, "owner", different, at.Format(wall), different.Ends.Format(wall))
 	require.NoError(t, err)
+	var storedStart time.Time
+	require.NoError(t, pool.QueryRow(ctx, "SELECT starts_at FROM shows WHERE id=$1", localShow).Scan(&storedStart))
+	require.True(t, storedStart.Equal(at))
 	v2, err := inv.PublishLayout(ctx, "owner", screen, seats[:2])
 	require.NoError(t, err)
 	next := in

@@ -9,9 +9,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/harmansingh16/mrs/internal/handler"
@@ -77,7 +79,7 @@ func TestPostgres(t *testing.T) {
 			}
 		})
 	}
-	t.Run("signed inbox and disabled protected routes", func(t *testing.T) {
+	t.Run("signed Razorpay inbox", func(t *testing.T) {
 		const path = "/api/v1/webhooks/razorpay"
 		require.Contains(t, spec.Paths[path]["post"].Responses, "200")
 		raw := []byte(` {"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_fixture","order_id":"order_fixture","amount":90000,"currency":"INR","status":"captured","captured":true,"email":"private@fixture.invalid"}}}} `)
@@ -109,9 +111,43 @@ func TestPostgres(t *testing.T) {
    ON w.id=(j.reference->>'id')::bigint WHERE j.kind='payment_webhook' AND w.event_id='event_fixture'
    AND w.processed_at IS NULL AND w.payload::text NOT LIKE '%private@fixture.invalid%'`).Scan(&jobCount))
 		require.Equal(t, 1, jobCount)
-		for _, route := range r.Routes() {
-			require.NotContains(t, []string{"/api/v1/reservations", "/api/v1/reservations/:id/payments", "/api/v1/bookings", "/api/v1/tickets/redeem"}, route.Path)
-		}
 	})
 
+	t.Run("protected routes require a Clerk session", func(t *testing.T) {
+		for i, route := range []struct {
+			method   string
+			path     string
+			contract string
+		}{
+			{http.MethodPost, "/api/v1/reservations", "/api/v1/reservations"},
+			{http.MethodGet, "/api/v1/reservations?show_id=1", "/api/v1/reservations"},
+			{http.MethodPost, "/api/v1/reservations/1/payments", "/api/v1/reservations/{id}/payments"},
+			{http.MethodGet, "/api/v1/reservations/1/status", "/api/v1/reservations/{id}/status"},
+			{http.MethodGet, "/api/v1/bookings", "/api/v1/bookings"},
+			{http.MethodGet, "/api/v1/bookings/1/ticket", "/api/v1/bookings/{id}/ticket"},
+			{http.MethodPost, "/api/v1/bookings/1/cancel", "/api/v1/bookings/{id}/cancel"},
+			{http.MethodPost, "/api/v1/tickets/redeem", "/api/v1/tickets/redeem"},
+			{http.MethodPost, "/api/v1/shows/1/cancel", "/api/v1/shows/{id}/cancel"},
+			{http.MethodGet, "/api/v1/shows/1/cancellation-status", "/api/v1/shows/{id}/cancellation-status"},
+			{http.MethodGet, "/api/v1/admin/movies/tmdb/1", "/api/v1/admin/movies/tmdb/{id}"},
+			{http.MethodPost, "/api/v1/admin/movies/import", "/api/v1/admin/movies/import"},
+			{http.MethodGet, "/api/v1/admin/owners", "/api/v1/admin/owners"},
+			{http.MethodGet, "/api/v1/account/owner-application", "/api/v1/account/owner-application"},
+			{http.MethodPost, "/api/v1/account/owner-application", "/api/v1/account/owner-application"},
+			{http.MethodGet, "/api/v1/admin/owner-applications", "/api/v1/admin/owner-applications"},
+			{http.MethodPost, "/api/v1/admin/owner-applications/1/review", "/api/v1/admin/owner-applications/{id}/review"},
+			{http.MethodPost, "/api/v1/admin/cinemas", "/api/v1/admin/cinemas"},
+			{http.MethodGet, "/api/v1/owner/cinemas", "/api/v1/owner/cinemas"},
+			{http.MethodPost, "/api/v1/owner/cinemas/1/screens", "/api/v1/owner/cinemas/{id}/screens"},
+			{http.MethodPost, "/api/v1/owner/screens/1/layouts", "/api/v1/owner/screens/{id}/layouts"},
+			{http.MethodPost, "/api/v1/owner/screens/1/shows", "/api/v1/owner/screens/{id}/shows"},
+		} {
+			require.Contains(t, spec.Paths[route.contract][strings.ToLower(route.method)].Responses, "401")
+			req := httptest.NewRequest(route.method, route.path, nil)
+			req.RemoteAddr = fmt.Sprintf("192.0.2.%d:1000", i+1)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			require.Equal(t, http.StatusUnauthorized, w.Code, "%s %s: %s", route.method, route.path, w.Body)
+		}
+	})
 }

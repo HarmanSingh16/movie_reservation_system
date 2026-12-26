@@ -20,6 +20,10 @@ type Inventory struct {
 	provider catalogue.Provider
 }
 
+func NewInventory(auth *AuthService, provider catalogue.Provider) *Inventory {
+	return &Inventory{auth: auth, provider: provider}
+}
+
 var invalidInventory = &errs.HTTPError{Status: 422, Code: "INVALID_INVENTORY", Message: "Invalid inventory or pricing"}
 var overlap = &errs.HTTPError{Status: 409, Code: "SHOW_OVERLAP", Message: "Screen already has a screening in this interval"}
 var currencyCode = regexp.MustCompile("^[A-Z]{3}$")
@@ -217,12 +221,45 @@ func savePrices(ctx context.Context, tx pgx.Tx, show, layout int64, prices map[s
 	return nil
 }
 func (s *Inventory) Schedule(ctx context.Context, subject string, in Schedule) (id int64, err error) {
-	if !in.Ends.After(in.Starts) || !currencyCode.MatchString(in.Currency) {
+	return s.schedule(ctx, subject, in, "", "")
+}
+
+func (s *Inventory) ScheduleLocal(ctx context.Context, subject string, in Schedule, starts, ends string) (int64, error) {
+	if starts == "" || ends == "" {
+		return 0, invalidInventory
+	}
+	return s.schedule(ctx, subject, in, starts, ends)
+}
+
+func (s *Inventory) schedule(ctx context.Context, subject string, in Schedule, starts, ends string) (id int64, err error) {
+	if !currencyCode.MatchString(in.Currency) {
 		return 0, invalidInventory
 	}
 	err = s.screen(ctx, subject, in.Screen, func(tx pgx.Tx, p model.Principal) error {
+		if starts != "" {
+			var zone string
+			if err := tx.QueryRow(ctx, `SELECT c.timezone FROM cinemas c JOIN screens sc ON sc.cinema_id=c.id WHERE sc.id=$1`, in.Screen).Scan(&zone); err != nil {
+				return err
+			}
+			location, err := time.LoadLocation(zone)
+			if err != nil {
+				return err
+			}
+			in.Starts, err = screeningTime(starts, location)
+			if err != nil {
+				return err
+			}
+			in.Ends, err = screeningTime(ends, location)
+			if err != nil {
+				return err
+			}
+		}
+		if !in.Ends.After(in.Starts) {
+			return invalidInventory
+		}
 		err := tx.QueryRow(ctx, `INSERT INTO shows(movie_id,screen_id,layout_id,starts_at,ends_at,currency)
    SELECT $1,screen_id,id,$4,$5,$6 FROM seat_layouts WHERE screen_id=$2 AND id=$3 AND $4>clock_timestamp()
+   AND EXISTS(SELECT 1 FROM movies WHERE id=$1)
    RETURNING id`, in.Movie, in.Screen, in.Layout, in.Starts.UTC(), in.Ends.UTC(), in.Currency).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return invalidInventory
@@ -243,6 +280,25 @@ func (s *Inventory) Schedule(ctx context.Context, subject string, in Schedule) (
 		return repository.Audit(ctx, tx, p.ID, "schedule", "show", id, in)
 	})
 	return
+}
+
+var invalidScreeningTime = &errs.HTTPError{Status: 422, Code: "INVALID_SCREENING_TIME", Message: "Choose an unambiguous local time in the cinema's time zone."}
+
+func screeningTime(value string, location *time.Location) (time.Time, error) {
+	const format = "2006-01-02T15:04"
+	parsed, err := time.ParseInLocation(format, value, location)
+	if err != nil || parsed.Format(format) != value {
+		return time.Time{}, invalidScreeningTime
+	}
+	// Check the offsets around the selected time for a repeated wall time.
+	_, selectedOffset := parsed.Zone()
+	for _, nearby := range []time.Time{parsed.Add(-24 * time.Hour), parsed.Add(24 * time.Hour)} {
+		_, offset := nearby.Zone()
+		if offset != selectedOffset && parsed.Add(time.Duration(selectedOffset-offset)*time.Second).Format(format) == value {
+			return time.Time{}, invalidScreeningTime
+		}
+	}
+	return parsed, nil
 }
 func (s *Inventory) SetPrices(ctx context.Context, subject string, show int64, prices map[string]int64) error {
 	return pgx.BeginFunc(ctx, s.auth.server.DB.Pool, func(tx pgx.Tx) error {

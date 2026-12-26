@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/harmansingh16/mrs/internal/errs"
 	"github.com/harmansingh16/mrs/internal/model"
 	"github.com/harmansingh16/mrs/internal/repository"
 	"github.com/jackc/pgx/v5"
@@ -27,7 +28,7 @@ func requireSuper(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
-// Subject must come from a verified identity. The HTTP adapter remains gated.
+// Subject must come from a verified identity.
 func (a *AuthService) change(ctx context.Context, subject string, fn func(pgx.Tx, model.Principal) error) error {
 	return pgx.BeginFunc(ctx, a.server.DB.Pool, func(tx pgx.Tx) error {
 		if err := repository.SetLockTimeout(ctx, tx); err != nil {
@@ -113,6 +114,9 @@ func (a *AuthService) SetSuspended(ctx context.Context, subject string, target i
 func (a *AuthService) Apply(ctx context.Context, subject string) (int64, error) {
 	var id int64
 	err := a.change(ctx, subject, func(tx pgx.Tx, p model.Principal) error {
+		if p.Has(model.Owner) {
+			return &errs.HTTPError{Status: 409, Code: "ALREADY_OWNER", Message: "Your account already has cinema owner access."}
+		}
 		return tx.QueryRow(ctx, "INSERT INTO owner_applications(user_id) VALUES($1) RETURNING id", p.ID).Scan(&id)
 	})
 	return id, err
@@ -127,6 +131,14 @@ const (
 )
 
 func (a *AuthService) Review(ctx context.Context, subject string, id int64, next Decision) error {
+	return a.review(ctx, subject, id, next, false)
+}
+
+func (a *AuthService) ReviewPending(ctx context.Context, subject string, id int64, next Decision) error {
+	return a.review(ctx, subject, id, next, true)
+}
+
+func (a *AuthService) review(ctx context.Context, subject string, id int64, next Decision, pendingOnly bool) error {
 	return a.change(ctx, subject, func(tx pgx.Tx, p model.Principal) error {
 		if !p.Has(model.Admin) {
 			return repository.Denied
@@ -137,8 +149,17 @@ func (a *AuthService) Review(ctx context.Context, subject string, id int64, next
 		if err != nil {
 			return err
 		}
-		valid := prev == "PENDING" && (next == Approve || next == Reject) || prev == string(Approve) && next == Suspend || prev == string(Suspend) && next == Approve
-		if !valid || target == p.ID {
+		if target == p.ID {
+			return repository.Denied
+		}
+		valid := prev == "PENDING" && (next == Approve || next == Reject)
+		if !pendingOnly {
+			valid = valid || prev == string(Approve) && next == Suspend || prev == string(Suspend) && next == Approve
+		}
+		if !valid {
+			if pendingOnly {
+				return &errs.HTTPError{Status: 409, Code: "APPLICATION_REVIEW_CONFLICT", Message: "This application is no longer awaiting review."}
+			}
 			return repository.Denied
 		}
 		if _, err = tx.Exec(ctx, "UPDATE owner_applications SET status=$2 WHERE id=$1", id, next); err != nil {
@@ -151,6 +172,33 @@ func (a *AuthService) Review(ctx context.Context, subject string, id int64, next
 		}
 		return repository.Audit(ctx, tx, p.ID, "review", "application", id, map[string]any{"from": prev, "to": next})
 	})
+}
+
+type OwnerApplicationStatus struct {
+	Application *repository.OwnerApplication `json:"application"`
+	IsOwner     bool                         `json:"is_owner"`
+}
+
+func (a *AuthService) OwnerApplicationStatus(ctx context.Context, subject string) (status OwnerApplicationStatus, err error) {
+	err = a.change(ctx, subject, func(tx pgx.Tx, p model.Principal) error {
+		status.IsOwner = p.Has(model.Owner)
+		var err error
+		status.Application, err = repository.LatestOwnerApplication(ctx, tx, p.ID)
+		return err
+	})
+	return status, err
+}
+
+func (a *AuthService) PendingOwnerApplications(ctx context.Context, subject string, page repository.Page) (result repository.Collection[repository.PendingOwnerApplication], err error) {
+	err = a.change(ctx, subject, func(tx pgx.Tx, p model.Principal) error {
+		if !p.Has(model.Admin) {
+			return repository.Denied
+		}
+		var err error
+		result, err = repository.PendingOwnerApplications(ctx, tx, p.ID, page)
+		return err
+	})
+	return result, err
 }
 func (a *AuthService) Assign(ctx context.Context, subject string, venue, target int64, on bool) error {
 	return pgx.BeginFunc(ctx, a.server.DB.Pool, func(tx pgx.Tx) error {

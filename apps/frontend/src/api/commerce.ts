@@ -10,7 +10,7 @@ export function useCommerce() {
     baseUrl: API_URL,
     baseHeaders: {},
     api: async (args) => {
-      const token = await getToken({ template: "custom" });
+      const token = await getToken();
       return tsRestFetchApi({ ...args, headers: {
         ...args.headers, ...(token ? { authorization: `Bearer ${token}` } : {}),
       } });

@@ -2,6 +2,7 @@ import type { ClientInferResponses } from "@ts-rest/core";
 import { commerceContract } from "@mrs/openapi/contracts";
 import { useEffect, useState } from "react";
 import { formatMoney, useCommerce } from "@/api/commerce";
+import type { SeatMap } from "@/api/discovery";
 
 type CheckoutResult = ClientInferResponses<typeof commerceContract.startPayment, 200>["body"];
 type Hold = ClientInferResponses<typeof commerceContract.reserve, 200>["body"];
@@ -35,10 +36,22 @@ function loadRazorpay(): Promise<RazorpayConstructor> {
 }
 
 function checkoutLink(id: string) {
-  return `?reservation=${encodeURIComponent(id)}`;
+  const query = new URLSearchParams(window.location.search);
+  query.set("reservation", id);
+  return '?' + query.toString();
 }
 
-export function CheckoutStatus({ id }: { id: string }) {
+function resumeLink() {
+  const query = new URLSearchParams(window.location.search);
+  query.delete("reservation");
+  return query.has("screening") ? '?' + query.toString() : window.location.pathname;
+}
+
+export function CheckoutStatus({ id, inline = false, onStatus }: {
+  id: string;
+  inline?: boolean;
+  onStatus?: (status: Status) => void;
+}) {
   const api = useCommerce();
   const [status, setStatus] = useState<Status>();
   const [pending, setPending] = useState(false);
@@ -69,6 +82,7 @@ export function CheckoutStatus({ id }: { id: string }) {
         }
         if (result.status === 200) {
           setStatus(result.body);
+          onStatus?.(result.body);
           if (["CONVERTED", "EXPIRED", "RELEASED", "HELD"].includes(result.body.state)) {
             window.clearTimeout(deadline);
             return;
@@ -90,53 +104,107 @@ export function CheckoutStatus({ id }: { id: string }) {
       window.clearTimeout(timer);
       window.clearTimeout(deadline);
     };
-  }, [api, id]);
+  }, [api, id, onStatus]);
 
-  return <section aria-label="Checkout status" aria-live="polite">
-    {unavailable ? <p>Checkout is unavailable for this account.</p>
-      : status?.booking_id ? <p>Booking confirmed. <a href={`?booking=${status.booking_id}`}>View ticket</a></p>
-      : status?.state === "HELD" ? <p>Payment is incomplete. Return to checkout to try again.</p>
+  const title = status?.booking_id ? "Booking confirmed" : "Checkout status";
+  const Heading = inline ? "h3" : "h1";
+
+  return <section className={inline ? "status-inline" : "status-panel"} aria-label={title}>
+    <div aria-live="polite">
+      <Heading>{title}</Heading>
+      {unavailable ? <p>Checkout is unavailable for this account.</p>
+      : status?.booking_id ? <p>Your seats are booked.</p>
+      : status?.state === "HELD" ? <p>Payment is incomplete. You can reopen payment while your hold is active.</p>
       : status && ["EXPIRED", "RELEASED"].includes(status.state)
         ? <p>The seat hold ended. {status.payment_state === "PAID" ? "Any collected payment is being reconciled." : "Check this status again if you were charged."}</p>
-        : pending ? <p>Payment is pending. <a href={checkoutLink(id)}>Revisit checkout status</a></p>
-        : <p>Checking payment status…</p>}
-    {status?.refunds.map((refund, index) => <p key={index}>
-      Refund {formatMoney(refund.amount, refund.currency)} · {refund.state.toLowerCase()}
-    </p>)}
+        : pending ? <p>Payment is pending.</p> : <p>Checking payment status…</p>}
+      {status?.refunds.map((refund, index) => <p key={index}>
+        Refund {formatMoney(refund.amount, refund.currency)} · {refund.state.toLowerCase()}
+      </p>)}
+    </div>
+    <div className="status-actions">
+      {status?.booking_id && <a className="primary-action" href={`?booking=${encodeURIComponent(status.booking_id)}`}>View ticket</a>}
+      {pending && !status?.booking_id && <a className="secondary-action" href={checkoutLink(id)}>Check payment status again</a>}
+      {((!inline && status?.state === "HELD") || status?.state === "EXPIRED" || status?.state === "RELEASED") &&
+        <a className="secondary-action" href={resumeLink()}>{new URLSearchParams(window.location.search).has("screening")
+          ? status.state === "HELD" ? "Return to checkout" : "Choose seats again"
+          : "Browse screenings"}</a>}
+    </div>
   </section>;
 }
 
-export function SeatCheckout({ show, seats, refresh }: {
+export function SeatCheckout({ show, seats, map, refresh, selectionUnavailable, onSelectionLock, onHeldSeats }: {
   show: number;
-  seats: { id: number; amount: number }[];
+  seats: SeatMap["seats"];
+  map: SeatMap;
   refresh: () => void;
+  selectionUnavailable: boolean;
+  onSelectionLock: (locked: boolean) => void;
+  onHeldSeats: (ids: string[]) => void;
 }) {
   const api = useCommerce();
   const [hold, setHold] = useState<Hold>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [poll, setPoll] = useState(0);
+  const [checkingHold, setCheckingHold] = useState(true);
+  const [paymentStatus, setPaymentStatus] = useState<Status>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.activeHold({ query: { show_id: String(show) }, fetchOptions: { signal: controller.signal } })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.status === 200) {
+          onSelectionLock(true);
+          setHold(result.body);
+          onHeldSeats(result.body.seats.map((seat) => seat.seat_id));
+          if (result.body.state !== "HELD") setPoll((value) => value + 1);
+        }
+      })
+      .catch(() => {
+        // Reserving also checks for an existing hold.
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCheckingHold(false);
+      });
+    return () => controller.abort();
+  }, [api, show, onSelectionLock, onHeldSeats]);
 
   async function reserve() {
     setBusy(true);
+    onSelectionLock(true);
     setMessage("");
+    let reserved = false;
     try {
       const result = await api.reserve({
         body: { show_id: String(show), seats: seats.map(({ id, amount }) => ({ seat_id: String(id), amount })) },
       });
-      if (result.status === 200) setHold(result.body);
+      if (result.status === 200) {
+        setHold(result.body);
+        onHeldSeats(result.body.seats.map((seat) => seat.seat_id));
+        reserved = true;
+      }
       else if (result.status === 409 && result.body.code === "ACTIVE_RESERVATION") {
         const existing = await api.activeHold({ query: { show_id: String(show) } });
-        if (existing.status === 200) setHold(existing.body);
+        if (existing.status === 200) {
+          setHold(existing.body);
+          onHeldSeats(existing.body.seats.map((seat) => seat.seat_id));
+          if (existing.body.state !== "HELD") setPoll((value) => value + 1);
+          reserved = true;
+        }
         else setMessage("Could not retrieve the existing hold.");
       } else if (result.status === 409 && result.body.code === "INVENTORY_CONFLICT") {
         setMessage("Some seats are unavailable. Review your remaining selections.");
         refresh();
+      } else if (result.status === 503 && result.body.code === "RESERVATION_BUSY") {
+        setMessage("Seat reservation is busy. Try again in a moment.");
       } else setMessage("Could not reserve these seats.");
     } catch {
       setMessage("Could not reserve these seats.");
     } finally {
       setBusy(false);
+      if (!reserved) onSelectionLock(false);
     }
   }
 
@@ -176,15 +244,38 @@ export function SeatCheckout({ show, seats, refresh }: {
     setBusy(false);
   }
 
-  return <section aria-label="Checkout">
-    {!hold ? <button type="button" disabled={busy || seats.length === 0} onClick={() => void reserve()}>Reserve selected seats</button>
-      : <>
-        <p>{hold.seats.length} seats reserved · {formatMoney(hold.total, hold.currency)}</p>
-        {hold.price_changed && <p>Prices changed since selection. Review the reserved total before paying.</p>}
-        <button type="button" disabled={busy} onClick={() => void pay()}>Pay {formatMoney(hold.total, hold.currency)}</button>
-        <p><a href={checkoutLink(hold.id)}>Checkout status</a></p>
-        {poll > 0 && <CheckoutStatus key={poll} id={hold.id} />}
+  const terminal = paymentStatus?.booking_id || ["CONVERTED", "EXPIRED", "RELEASED"].includes(paymentStatus?.state ?? "");
+  const names = hold ? hold.seats.map(({ seat_id }) => map.seats.find(({ id }) => String(id) === seat_id))
+    .filter((seat) => seat !== undefined) : seats;
+  const count = hold?.seats.length ?? seats.length;
+  const total = hold?.total ?? seats.reduce((sum, seat) => sum + seat.amount, 0);
+  const currency = hold?.currency ?? map.currency;
+  return <section className="booking-summary" aria-labelledby="booking-summary-title">
+    <h2 id="booking-summary-title">Booking summary</h2>
+    <div aria-live="polite" className="booking-selection">
+      <p>{count ? `${count} ${count === 1 ? "seat" : "seats"}${hold && !terminal ? " on hold" : ""}` : "No seats selected"}</p>
+      {names.length > 0 && <p>{names.map((seat) => seat.row + seat.label).join(", ")}</p>}
+      {count > 0 && <div className="booking-total">
+        <span>{hold ? "Total" : "Estimated total"}</span>
+        <strong>{formatMoney(total, currency)}</strong>
+      </div>}
+    </div>
+    {!hold ? <>
+      <p>{checkingHold ? "Checking for an active hold…" : "Reserve your seats to hold them before payment."}</p>
+      <button className="primary-action" type="button"
+        disabled={checkingHold || busy || selectionUnavailable || seats.length === 0}
+        onClick={() => void reserve()}>{busy ? "Reserving…" : "Reserve selected seats"}</button>
+    </> : <>
+      {!terminal && <>
+        <p>Hold until {new Date(hold.hold_until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>
+        {hold.price_changed && <p role="status">Prices changed since selection. Review the reserved total before paying.</p>}
+        <button className="primary-action" type="button" disabled={busy} onClick={() => void pay()}>
+          {busy ? "Opening payment…" : `Pay ${formatMoney(total, currency)}`}
+        </button>
       </>}
-    {message && <p role="status">{message}</p>}
+      {poll === 0 && <a className="text-action" href={checkoutLink(hold.id)}>Check reservation status</a>}
+      {poll > 0 && <CheckoutStatus key={poll} id={hold.id} inline onStatus={setPaymentStatus} />}
+    </>}
+    {message && !terminal && <p role="status">{message}</p>}
   </section>;
 }

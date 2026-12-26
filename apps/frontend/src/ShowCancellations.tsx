@@ -35,18 +35,18 @@ export function ShowCancellations() {
       setBusy(false);
     }
   }
-  return <section aria-label="Screening cancellation">
-    <h2>Screening cancellation</h2>
+  return <section className="management-panel" aria-labelledby="show-cancellation-title">
+    <h1 id="show-cancellation-title">Screening cancellation</h1>
     <form onSubmit={(event) => void check(event)}>
       <label>Show ID<input value={id} inputMode="numeric" pattern="[1-9][0-9]*" required
         onChange={(event) => { setId(event.target.value); setProgress(undefined); setConfirm(false); }} /></label>
       {confirm ? <>
         <p>Cancel this screening and close admission? Paid bookings will be refunded.</p>
-        <button type="submit" disabled={busy}>Confirm screening cancellation</button>
-        <button type="button" disabled={busy} onClick={() => setConfirm(false)}>Back</button>
+        <button className="primary-action" type="submit" disabled={busy}>Confirm screening cancellation</button>
+        <button className="secondary-action" type="button" disabled={busy} onClick={() => setConfirm(false)}>Back</button>
       </> : <>
-        <button type="submit" disabled={busy}>Check cancellation progress</button>
-        <button type="button" disabled={busy || !id} onClick={() => setConfirm(true)}>Cancel screening</button>
+        <button className="secondary-action" type="submit" disabled={busy}>Check cancellation progress</button>
+        <button className="secondary-action" type="button" disabled={busy || !id} onClick={() => setConfirm(true)}>Cancel screening</button>
       </>}
     </form>
     {message && <p role="status">{message}</p>}

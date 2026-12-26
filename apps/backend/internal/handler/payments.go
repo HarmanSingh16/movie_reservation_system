@@ -53,8 +53,6 @@ func Razorpay(secret string, payments *service.Payments) echo.HandlerFunc {
 	}
 }
 
-// The protected handler methods are only callable through authenticated routing
-// once the shared Clerk authorization gate is resolved.
 func (h Payments) Start(c echo.Context) error {
 	id, err := localID(c.Param("id"))
 	if err != nil {

@@ -47,7 +47,7 @@ func NewServices(s *server.Server, repos *repository.Repositories) (*Services, e
 		Admission:    admission,
 		Payments:     payments,
 		Auth:         authService,
-		Inventory:    &Inventory{auth: authService, provider: catalogue.TMDB{Token: s.Config.Integration.TMDBToken}},
+		Inventory:    NewInventory(authService, catalogue.TMDB{Token: s.Config.Integration.TMDBToken}),
 		Reservations: reservations,
 	}, nil
 }

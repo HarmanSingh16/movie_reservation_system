@@ -74,4 +74,4 @@ export const commerceContract = c.router({
       completed_refunds: z.number().int(), exceptions: z.number().int(),
     }) },
   },
-});
+}, { metadata: { openApiSecurity: [{ bearerAuth: [] }] } });

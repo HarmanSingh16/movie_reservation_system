@@ -36,18 +36,23 @@ func TestIdentity(t *testing.T) {
 	a := service.NewAuthService(s)
 	services := &service.Services{Auth: a}
 	r := router.NewRouter(s, handler.NewHandlers(s, services), services)
-	public := map[string]string{
-		"/api/v1/webhooks/clerk": "POST",
-		"/api/v1/movies":         "GET", "/api/v1/cinemas": "GET",
-		"/api/v1/shows": "GET", "/api/v1/shows/:id/seats": "GET",
+	allowed := map[string]bool{
+		"POST /api/v1/webhooks/clerk": true,
+		"GET /api/v1/movies":          true, "GET /api/v1/cinemas": true,
+		"GET /api/v1/shows": true, "GET /api/v1/shows/:id/seats": true,
+		"GET /api/v1/account/owner-application":            true,
+		"POST /api/v1/account/owner-application":           true,
+		"GET /api/v1/admin/owner-applications":             true,
+		"POST /api/v1/admin/owner-applications/:id/review": true,
 	}
 	for _, route := range r.Routes() {
 		if strings.HasPrefix(route.Path, "/api/v1/") {
-			require.Equal(t, public[route.Path], route.Method)
-			delete(public, route.Path)
+			key := route.Method + " " + route.Path
+			require.Contains(t, allowed, key)
+			delete(allowed, key)
 		}
 	}
-	require.Empty(t, public)
+	require.Empty(t, allowed)
 	send := func(id, subject, kind, name string, ts int, valid bool) {
 		body := fmt.Sprintf(`{"type":"user.%s","timestamp":%d,"data":{"id":"%s","first_name":"%s"}}`, kind, ts, subject, name)
 		now := time.Now()
@@ -98,12 +103,36 @@ func TestIdentity(t *testing.T) {
 	staff := count("SELECT id FROM users WHERE clerk_id='staff'")
 	require.Error(t, a.SetAdmin(ctx, "staff", second, model.Admin, true))
 	require.NoError(t, a.SetAdmin(ctx, "root", second, model.Super, true))
+	before, err := a.OwnerApplicationStatus(ctx, "owner")
+	require.NoError(t, err)
+	require.Nil(t, before.Application)
 	id, err := a.Apply(ctx, "owner")
 	require.NoError(t, err)
-	require.NoError(t, a.Review(ctx, "root", id, service.Reject))
+	_, err = a.PendingOwnerApplications(ctx, "staff", repository.Page{Limit: 20})
+	require.ErrorIs(t, err, repository.Denied)
+	pending, err := a.PendingOwnerApplications(ctx, "root", repository.Page{Limit: 20})
+	require.NoError(t, err)
+	require.Len(t, pending.Items, 1)
+	require.Equal(t, id, pending.Items[0].ID)
+	require.True(t, pending.Items[0].CanReview)
+	require.NoError(t, a.ReviewPending(ctx, "root", id, service.Reject))
+	declined, err := a.OwnerApplicationStatus(ctx, "owner")
+	require.NoError(t, err)
+	require.Equal(t, "REJECTED", declined.Application.Status)
 	id, err = a.Apply(ctx, "owner")
 	require.NoError(t, err)
-	require.NoError(t, a.Review(ctx, "root", id, service.Approve))
+	require.NoError(t, a.ReviewPending(ctx, "root", id, service.Approve))
+	approved, err := a.OwnerApplicationStatus(ctx, "owner")
+	require.NoError(t, err)
+	require.True(t, approved.IsOwner)
+	require.Equal(t, id, approved.Application.ID)
+	require.Equal(t, "APPROVED", approved.Application.Status)
+	pending, err = a.PendingOwnerApplications(ctx, "root", repository.Page{Limit: 20})
+	require.NoError(t, err)
+	require.Empty(t, pending.Items)
+	ownApplication, err := a.Apply(ctx, "second")
+	require.NoError(t, err)
+	require.ErrorIs(t, a.ReviewPending(ctx, "second", ownApplication, service.Approve), repository.Denied)
 	venue := count("INSERT INTO cinemas(owner_id) SELECT id FROM users WHERE clerk_id='owner' RETURNING id")
 	other := count("INSERT INTO cinemas(owner_id) SELECT id FROM users WHERE clerk_id='second' RETURNING id")
 	require.Error(t, a.Assign(ctx, "owner", other, staff, true))
@@ -120,6 +149,7 @@ func TestIdentity(t *testing.T) {
 	require.NoError(t, scope(venue))
 	require.Error(t, scope(other))
 	require.NoError(t, a.Review(ctx, "root", id, service.Suspend))
+	require.Error(t, a.ReviewPending(ctx, "root", id, service.Approve))
 	require.Error(t, a.Assign(ctx, "owner", venue, staff, false))
 	require.NoError(t, a.Review(ctx, "root", id, service.Approve))
 	require.NoError(t, a.Assign(ctx, "owner", venue, staff, false))

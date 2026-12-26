@@ -25,12 +25,13 @@ type Primary struct {
 }
 
 type ServerConfig struct {
-	ShutdownSeconds    int      `koanf:"shutdown_seconds" validate:"gt=0"`
-	Port               string   `koanf:"port" validate:"required"`
-	ReadTimeout        int      `koanf:"read_timeout" validate:"required"`
-	WriteTimeout       int      `koanf:"write_timeout" validate:"required"`
-	IdleTimeout        int      `koanf:"idle_timeout" validate:"required"`
-	CORSAllowedOrigins []string `koanf:"cors_allowed_origins" validate:"required"`
+	ReservationTimeoutSeconds int      `koanf:"reservation_timeout_seconds" validate:"omitempty,min=1,max=15"`
+	ShutdownSeconds           int      `koanf:"shutdown_seconds" validate:"gt=0"`
+	Port                      string   `koanf:"port" validate:"required"`
+	ReadTimeout               int      `koanf:"read_timeout" validate:"required"`
+	WriteTimeout              int      `koanf:"write_timeout" validate:"required"`
+	IdleTimeout               int      `koanf:"idle_timeout" validate:"required"`
+	CORSAllowedOrigins        []string `koanf:"cors_allowed_origins" validate:"required"`
 }
 
 type DatabaseConfig struct {

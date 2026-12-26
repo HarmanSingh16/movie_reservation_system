@@ -12,9 +12,6 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// Protected commerce requires the Clerk stale-session decision and Phase 3 verification.
-const protectedCommerceEnabled = false
-
 func NewRouter(s *server.Server, h *handler.Handlers, services *service.Services) *echo.Echo {
 	middlewares := middleware.NewMiddlewares(s)
 
@@ -84,16 +81,34 @@ func NewRouter(s *server.Server, h *handler.Handlers, services *service.Services
 	// register system routes
 	registerSystemRoutes(router, h)
 
-	// Decision 6.5 blocks protected commerce routes. Only public discovery and signed integrations are mounted.
-	// register versioned routes
 	if services != nil {
 		integrations := router.Group("/api/v1/webhooks")
 		integrations.POST("/clerk", handler.Clerk(s.Config.Auth.WebhookSecret, services.Auth))
 		if services.Payments != nil {
 			integrations.POST("/razorpay", handler.Razorpay(s.Config.Integration.RazorpayWebhookSecret, services.Payments))
 		}
-		if protectedCommerceEnabled {
+		if services.Payments != nil && services.Reservations != nil && services.Admission != nil {
 			registerCommerceRoutes(router.Group("/api/v1", middlewares.Auth.RequireAuth), services)
+		}
+		if services.Auth != nil {
+			applications := handler.OwnerApplications{Service: services.Auth}
+			requireAuth := middlewares.Auth.RequireAuth
+			router.GET("/api/v1/account/owner-application", applications.Status, requireAuth)
+			router.POST("/api/v1/account/owner-application", applications.Apply, requireAuth)
+			router.GET("/api/v1/admin/owner-applications", applications.Pending, requireAuth)
+			router.POST("/api/v1/admin/owner-applications/:id/review", applications.Review, requireAuth)
+		}
+		if services.Inventory != nil {
+			operations := router.Group("/api/v1", middlewares.Auth.RequireAuth)
+			inventory := handler.Inventory{Service: services.Inventory}
+			operations.GET("/admin/movies/tmdb/:id", inventory.Preview)
+			operations.POST("/admin/movies/import", inventory.Import)
+			operations.GET("/admin/owners", inventory.ApprovedOwners)
+			operations.POST("/admin/cinemas", inventory.CreateCinema)
+			operations.GET("/owner/cinemas", inventory.OwnerCinemas)
+			operations.POST("/owner/cinemas/:id/screens", inventory.CreateScreen)
+			operations.POST("/owner/screens/:id/layouts", inventory.PublishLayout)
+			operations.POST("/owner/screens/:id/shows", inventory.Schedule)
 		}
 	}
 	discovery := handler.Discovery{Server: s}

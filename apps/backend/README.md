@@ -106,8 +106,6 @@ Configuration is managed through environment variables with the `MRS_` prefix:
 - Set `MRS_AUTH.SECRET_KEY` to publish application roles to Clerk metadata.
 - After Clerk provisions the operator's identity, run `BOOTSTRAP_CLERK_ID=user_… go run ./cmd/mrs bootstrap-super-admin` from this directory to grant the first super admin role.
 
-Protected application routes are disabled pending decision 6.5 on revoking access for existing Clerk sessions.
-
 ## Development
 
 Run the full Docker-backed test suite from this directory with Docker running.
@@ -246,10 +244,9 @@ See the parent project's LICENSE file.
 
 ## Phase 3 commerce
 
-Protected checkout, booking, admission and cancellation routes are disabled in
-the router and frontend while Clerk Decision 6.5 and Razorpay Test Mode
-verification are outstanding. The published OpenAPI document lists the signed
-Razorpay webhook. The protected contract lives in `packages/openapi/src/contracts/commerce.ts`.
+Checkout, booking, admission and cancellation routes require a Clerk session
+and enforce local account and venue checks.
+The OpenAPI document includes the protected routes and signed Razorpay webhook.
 
 Use disposable PostgreSQL for local verification. Apply migrations through 008
 with the migration command. Run `go test -tags=integration,recovery -count=1 ./...`
@@ -264,6 +261,11 @@ dashboard and subscribe to `payment.authorized`, `payment.captured`,
 `payment.failed` and `order.paid` on `POST /api/v1/webhooks/razorpay`. Use a
 separate Test Mode account or isolated inventory for verification. Configure
 the admission window and customer cancellation cutoff before enabling sales.
+
+The reservation request budget defaults to two seconds. Set
+`MRS_SERVER.RESERVATION_TIMEOUT_SECONDS` between 1 and 15 for environments
+with slower PostgreSQL round trips. This setting leaves the seat lock wait
+and the hold duration independent of the request budget.
 
 For an ambiguous order response, the worker [looks up the stored receipt](https://razorpay.com/docs/api/orders/fetch-all/).
 A missing lookup leaves the attempt unresolved. Seat protection still ends

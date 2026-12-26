@@ -1,183 +1,178 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { apiContract } from "@mrs/openapi/contracts";
-import { initClient, type ClientInferRequest, type ClientInferResponses } from "@ts-rest/core";
-import { API_URL } from "@/config/env";
-import { SeatCheckout } from "@/Checkout";
-import { formatMoney as money } from "@/api/commerce";
-import "./discovery.css";
+import { useEffect, useState } from "react";
+import { ChevronDown, MapPin, Search } from "lucide-react";
+import {
+  discoveryApi,
+  screeningHref,
+  showTime,
+  type ScreeningFilters,
+  type ScreeningPage,
+  type Show,
+} from "@/api/discovery";
+import { formatMoney } from "@/api/commerce";
 
-const api = initClient(apiContract, { baseUrl: API_URL, baseHeaders: {} }).Discovery;
-type Filters = NonNullable<ClientInferRequest<typeof apiContract.Discovery.shows>["query"]>;
-type Results = ClientInferResponses<typeof apiContract.Discovery.shows, 200>["body"];
-type SeatMap = ClientInferResponses<typeof apiContract.Discovery.seats, 200>["body"];
-function SeatPicker({ show, checkout }: { show: Results["items"][number]; checkout: boolean }) {
-  const [map, setMap] = useState<SeatMap>();
-  const [selected, setSelected] = useState<number[]>([]);
-  const [refresh, setRefresh] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const controller = new AbortController();
-    api.seats({ params: { id: show.id }, fetchOptions: { signal: controller.signal } })
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        if (result.status !== 200) throw new Error();
-        const seats = result.body.seats;
-        const available = new Set(seats.filter((seat) => seat.available).map((seat) => seat.id));
-        setMap(result.body);
-        setSelected((current) => current.filter((id) => available.has(id)));
-        setError("");
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError("Could not load current seats.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [show.id, refresh]);
+const pageSize = 20;
 
-  const chosen = map?.seats.filter((seat) => selected.includes(seat.id)) ?? [];
+function readFilters(query: URLSearchParams): ScreeningFilters {
+  const field = (key: string) => query.get(key)?.trim() || undefined;
+  const number = (key: string) => field(key) === undefined ? undefined : Number(field(key));
+  const sort = field("sort");
+  return {
+    limit: pageSize,
+    offset: number("offset") ?? 0,
+    title: field("title"),
+    city: field("city"),
+    cinema: field("cinema"),
+    genre: field("genre"),
+    language: field("language"),
+    date: field("date"),
+    from_time: field("from_time"),
+    until_time: field("until_time"),
+    min_seats: number("min_seats"),
+    max_price: number("max_price"),
+    sort: sort as ScreeningFilters["sort"],
+  };
+}
+
+function Filters({ query }: { query: URLSearchParams }) {
+  const value = (key: string) => query.get(key) ?? "";
+  const advanced = ["cinema", "min_seats", "genre", "language", "from_time", "until_time", "max_price", "sort"];
   return (
-    <section className="seat-picker" aria-label={`Seats for ${show.title}`}>
-      <div className="seat-picker-heading">
-        <h3>Choose up to six seats</h3>
-        <button type="button" disabled={loading} onClick={() => {
-          setLoading(true);
-          setRefresh(refresh + 1);
-        }}>Refresh seats</button>
+    <form className="show-filters" method="get" action={window.location.pathname}>
+      <div className="basic-filters">
+        <label>Film title
+          <span className="filter-field"><Search aria-hidden="true" size={17} />
+            <input name="title" type="search" placeholder="Search films" defaultValue={value("title")} />
+          </span>
+        </label>
+        <label>City
+          <span className="filter-field"><MapPin aria-hidden="true" size={17} />
+            <input name="city" placeholder="Any city" defaultValue={value("city")} />
+          </span>
+        </label>
+        <label>Date
+          <input name="date" type="date" defaultValue={value("date")} />
+        </label>
+        <button className="primary-action" type="submit">Find screenings</button>
       </div>
-      <p>Selections stay on this device and do not reserve seats.</p>
-      {loading && <p role="status">Checking availability…</p>}
-      {error && <p role="alert">{error}</p>}
-      {map && <>
-        <p>Checked at {new Date(map.as_of).toLocaleTimeString()}</p>
-        <div className="seat-scroll">
-          <div className="seat-grid">
-            {map.seats.map((seat) => (
-              <button type="button" key={seat.id}
-                style={{ gridColumn: seat.column_position, gridRow: seat.row_position }}
-                disabled={!seat.available || loading || Boolean(error) || (selected.length >= 6 && !selected.includes(seat.id))}
-                aria-pressed={selected.includes(seat.id)}
-                aria-label={`Row ${seat.row}, seat ${seat.label}, ${seat.category}, ${money(seat.amount, map.currency)}${seat.available ? "" : ", unavailable"}`}
-                onClick={() => setSelected((current) => current.includes(seat.id)
-                  ? current.filter((id) => id !== seat.id)
-                  : current.length < 6 ? [...current, seat.id] : current)}
-              >{seat.row}{seat.label}</button>
-            ))}
-          </div>
+      <details open={advanced.some((key) => value(key) && (key !== "sort" || value(key) !== "start"))}>
+        <summary>More filters <ChevronDown aria-hidden="true" size={16} /></summary>
+        <div className="advanced-filters">
+          <label>Cinema<input name="cinema" defaultValue={value("cinema")} /></label>
+          <label>Minimum seats<input name="min_seats" type="number" min="0" max="5000" defaultValue={value("min_seats")} /></label>
+          <label>Genre<input name="genre" defaultValue={value("genre")} /></label>
+          <label>Language code<input name="language" placeholder="en" defaultValue={value("language")} /></label>
+          <label>From local time<input name="from_time" type="time" defaultValue={value("from_time")} /></label>
+          <label>Until local time<input name="until_time" type="time" defaultValue={value("until_time")} /></label>
+          <label>Maximum price in minor units<input name="max_price" type="number" min="0" max={Number.MAX_SAFE_INTEGER} defaultValue={value("max_price")} /></label>
+          <label>Sort by<select name="sort" defaultValue={value("sort") || "start"}>
+            <option value="start">Start time</option>
+            <option value="popularity">Popularity</option>
+            <option value="release_date">Release date</option>
+            <option value="price">Lowest price</option>
+          </select></label>
         </div>
-        {chosen.length > 0 && <p aria-live="polite">
-          {chosen.map((seat) => ` ${seat.row}${seat.label}`.trim()).join(", ")} · {money(chosen.reduce((sum, seat) => sum + seat.amount, 0), map.currency)}
-        </p>}
-        {checkout && <SeatCheckout show={show.id} seats={chosen} refresh={() => {
-          setLoading(true);
-          setRefresh((value) => value + 1);
-        }} />}
-      </>}
-    </section>
+      </details>
+    </form>
   );
 }
 
-export function Discovery({ checkout = false }: { checkout?: boolean }) {
-  const [filters, setFilters] = useState<Filters>({ limit: 20, offset: 0 });
-  const [results, setResults] = useState<Results>();
-  const [open, setOpen] = useState<number>();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+function Showtime({ show, query }: { show: Show; query: URLSearchParams }) {
+  const available = show.available_seats > 0;
+  const content = <>
+    <span className="showtime-time">{showTime(show, { hour: "numeric", minute: "2-digit" })}</span>
+    <span>{showTime(show, { weekday: "short", month: "short", day: "numeric" })}</span>
+    <span>{show.cinema} · {show.city}</span>
+    <span className="showtime-meta">{available
+      ? <>{show.available_seats} {show.available_seats === 1 ? "seat" : "seats"} · From {formatMoney(show.starting_price, show.currency)}</>
+      : "Sold out"}</span>
+  </>;
+  return <a className={available ? "showtime" : "showtime sold-out"} href={screeningHref(query, show)}>{content}</a>;
+}
 
-  useEffect(() => {
-    const controller = new AbortController();
-    api.shows({ query: filters, fetchOptions: { signal: controller.signal } })
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        if (result.status === 422) {
-          setError("Check the filters and choose an end time later than the start time.");
-          return;
-        }
-        if (result.status !== 200) throw new Error();
-        setResults(result.body);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError("Could not load screenings.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [filters]);
-
-  function search(next: Filters) {
-    setLoading(true);
-    setError("");
-    setOpen(undefined);
-    setFilters(next);
+function Results({ page, query }: { page: ScreeningPage; query: URLSearchParams }) {
+  const films = new Map<number, Show[]>();
+  for (const show of page.items) {
+    const shows = films.get(show.movie_id);
+    if (shows) shows.push(show);
+    else films.set(show.movie_id, [show]);
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    const field = (key: string) => String(fields.get(key) ?? "").trim() || undefined;
-    const number = (key: string) => field(key) === undefined ? undefined : Number(field(key));
-    search({
-      limit: 20, offset: 0,
-      title: field("title"), city: field("city"), cinema: field("cinema"), genre: field("genre"),
-      language: field("language"), date: field("date"),
-      from_time: field("from_time"), until_time: field("until_time"),
-      min_seats: number("min_seats"), max_price: number("max_price"),
-      sort: field("sort") as Filters["sort"],
-    });
+  function pageHref(offset: number) {
+    const next = new URLSearchParams(query);
+    if (offset) next.set("offset", String(offset));
+    else next.delete("offset");
+    return '?' + next.toString();
   }
+
+  const { offset, limit, has_more: hasMore } = page.pagination;
+  const hasFilters = Object.entries(readFilters(query)).some(([key, value]) =>
+    value !== undefined && !["limit", "offset", "sort"].includes(key),
+  );
 
   return (
-    <section className="discovery" aria-label="Find screenings">
-      <form className="show-filters" onSubmit={submit}>
-        <label>Movie title<input name="title" type="search" /></label>
-        <label>City<input name="city" /></label>
-        <label>Cinema<input name="cinema" /></label>
-        <label>Date<input name="date" type="date" /></label>
-        <label>Minimum seats<input name="min_seats" type="number" min="0" max="5000" /></label>
-        <label>Genre<input name="genre" /></label>
-        <label>Language code<input name="language" placeholder="en" /></label>
-        <label>From local time<input name="from_time" type="time" /></label>
-        <label>Until local time<input name="until_time" type="time" /></label>
-        <label>Maximum price in minor units<input name="max_price" type="number" min="0" max={Number.MAX_SAFE_INTEGER} /></label>
-        <label>Sort by<select name="sort">
-          <option value="start">Start time</option>
-          <option value="popularity">Popularity</option>
-          <option value="release_date">Release date</option>
-          <option value="price">Lowest price</option>
-        </select></label>
-        <button type="submit">Find screenings</button>
-      </form>
-      {loading && <p role="status">Loading screenings…</p>}
-      {error && <p role="alert">{error}</p>}
-      {!loading && !error && results && <>
-        <h2>Screenings</h2>
-        {results.items.length === 0 && <p>No screenings match your filters.</p>}
-        <ul className="show-list">
-          {results.items.map((show) => (
-            <li key={show.id}>
-              <h3>{show.title}</h3>
-              <p>{show.cinema} · {show.city} · {show.screen}</p>
-              <p>{new Date(show.starts_at).toLocaleString(undefined, { timeZone: show.timezone, timeZoneName: "short" })} · From {money(show.starting_price, show.currency)}</p>
-              <p>{show.available_seats} seats available at {new Date(show.as_of).toLocaleTimeString()}</p>
-              <button type="button" aria-expanded={open === show.id}
-                onClick={() => setOpen(open === show.id ? undefined : show.id)}>
-                {open === show.id ? "Close seat map" : "View seats"}
-              </button>
-              {open === show.id && <SeatPicker show={show} checkout={checkout} />}
-            </li>
-          ))}
-        </ul>
-        {(results.pagination.offset > 0 || results.pagination.has_more) && <nav className="show-pages" aria-label="Screening pages">
-          <button type="button" disabled={results.pagination.offset === 0}
-            onClick={() => search({ ...filters, offset: Math.max(0, results.pagination.offset - results.pagination.limit) })}>Previous</button>
-          <button type="button" disabled={!results.pagination.has_more}
-            onClick={() => search({ ...filters, offset: results.pagination.offset + results.pagination.limit })}>Next</button>
-        </nav>}
-      </>}
-      <footer>Movie data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
-    </section>
+    <>
+      {films.size === 0 && <div className="flow-message">
+        <p>{offset > 0 ? "No screenings on this page." : hasFilters
+          ? "No screenings match your filters."
+          : "No upcoming screenings are scheduled."}</p>
+        {hasFilters && <a className="secondary-action" href={window.location.pathname}>Clear filters</a>}
+      </div>}
+      <div className="film-list">
+        {Array.from(films, ([id, shows]) => (
+          <section className="film-row" key={id} aria-labelledby={`film-${id}`}>
+            <h3 id={`film-${id}`}>{shows[0].title}</h3>
+            <ul className="showtimes" aria-label={`Showtimes for ${shows[0].title}`}>
+              {shows.map((show) => <li key={show.id}><Showtime show={show} query={query} /></li>)}
+            </ul>
+          </section>
+        ))}
+      </div>
+      {(offset > 0 || hasMore) && (
+        <nav className="show-pages" aria-label="Screening pages">
+          {offset > 0 && <a className="secondary-action" href={pageHref(Math.max(0, offset - limit))}>Previous page</a>}
+          {hasMore && <a className="secondary-action" href={pageHref(offset + limit)}>Next page</a>}
+        </nav>
+      )}
+    </>
+  );
+}
+
+export function Discovery({ query }: { query: URLSearchParams }) {
+  const search = query.toString();
+  const [state, setState] = useState<{ page: ScreeningPage } | { error: string }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void discoveryApi.shows({
+      query: readFilters(new URLSearchParams(search)),
+      fetchOptions: { signal: controller.signal },
+    }).then((result) => {
+      if (controller.signal.aborted) return;
+      if (result.status === 200) setState({ page: result.body });
+      else if (result.status === 422) setState({ error: "Check your filters. The end time must be later than the start time." });
+      else throw new Error();
+    }).catch(() => {
+      if (!controller.signal.aborted) setState({ error: "Could not load screenings. Try again." });
+    });
+    return () => controller.abort();
+  }, [search]);
+
+  return (
+    <div className="discovery">
+      <div className="discovery-intro">
+        <h1>Find a screening</h1>
+        <p>Browse films and check seat availability by showtime.</p>
+      </div>
+      <Filters query={query} />
+      <section className="screening-results" aria-labelledby="screenings-heading">
+        <h2 id="screenings-heading">Showtimes</h2>
+        {!state && <p className="flow-message" role="status">Loading screenings…</p>}
+        {state && "error" in state && <div className="flow-message">
+          <p role="alert">{state.error}</p>
+          <a className="secondary-action" href={window.location.href}>Reload screenings</a>
+        </div>}
+        {state && "page" in state && <Results page={state.page} query={query} />}
+      </section>
+      <footer className="cinema-footer">Movie data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+    </div>
   );
 }
