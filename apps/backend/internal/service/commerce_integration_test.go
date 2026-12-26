@@ -232,6 +232,44 @@ func TestCommerceRecoveryAndAdmission(t *testing.T) {
 	var fundedRefund int64
 	require.NoError(t, pool.QueryRow(ctx, `SELECT f.id FROM refunds f JOIN payment_charges c ON c.id=f.charge_id WHERE c.provider_id='pay_funded'`).Scan(&fundedRefund))
 	run("refund", fundedRefund, payments.refund)
+
+	_, err = pool.Exec(ctx, `
+UPDATE payment_charges SET recorded_at='2026-01-15 12:00Z';
+UPDATE bookings SET confirmed_at='2026-01-15 12:00Z';
+UPDATE refunds SET completed_at='2026-01-15 13:00Z' WHERE state='COMPLETED';
+`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE refunds SET completed_at='2026-01-16 13:00Z' WHERE id=$1`, fundedRefund)
+	require.NoError(t, err)
+	from, to, end := "2026-01-15", "2026-01-16", "2026-01-17"
+	report, err := auth.Report(ctx, "admin", nil, from, to)
+	require.NoError(t, err)
+	require.Len(t, report.Collections, 1)
+	require.Equal(t, "180000", report.Collections[0].Collected)
+	require.Equal(t, "90000", report.Collections[0].Refunded)
+	require.Equal(t, "90000", report.Collections[0].Net)
+	later, err := auth.Report(ctx, "admin", nil, to, end)
+	require.NoError(t, err)
+	require.Len(t, later.Collections, 1)
+	require.Equal(t, "0", later.Collections[0].Collected)
+	require.Equal(t, "90000", later.Collections[0].Refunded)
+	require.Equal(t, "-90000", later.Collections[0].Net)
+	require.Equal(t, int64(1), report.Collections[0].ConfirmedSales)
+	require.Equal(t, "90000", report.Collections[0].SalesTotal)
+	require.Equal(t, "0", later.Collections[0].OutstandingAmount)
+	scoped, err := auth.Report(ctx, "owner", &cinema, from, to)
+	require.NoError(t, err)
+	require.Equal(t, "Asia/Kolkata", scoped.Timezone)
+	require.Equal(t, report.Collections, scoped.Collections)
+	var otherCinema int64
+	require.NoError(t, pool.QueryRow(ctx, "INSERT INTO cinemas(owner_id) SELECT id FROM users WHERE clerk_id='admin' RETURNING id").Scan(&otherCinema))
+	_, err = auth.Report(ctx, "owner", &otherCinema, from, to)
+	require.Same(t, repository.Denied, err)
+	_, err = auth.Report(ctx, "buyer", &cinema, from, to)
+	require.Same(t, repository.Denied, err)
+	_, err = auth.Report(ctx, "owner", nil, from, to)
+	require.Same(t, repository.Denied, err)
+
 	var net int64
 	require.NoError(t, pool.QueryRow(ctx, `SELECT (SELECT sum(amount) FROM payment_charges) -
   (SELECT sum(amount) FROM payment_charges c JOIN refunds f ON f.charge_id=c.id WHERE f.state='COMPLETED')`).Scan(&net))
@@ -276,6 +314,10 @@ func TestCommerceRecoveryAndAdmission(t *testing.T) {
 	}
 	require.Equal(t, 1, admitted)
 	t.Logf("1,000 concurrent scans: %d admitted, %d lock timeouts", admitted, lockTimeouts)
+	localDay := start.In(time.FixedZone("IST", 19800))
+	scoped, err = auth.Report(ctx, "owner", &cinema, localDay.Format(time.DateOnly), localDay.AddDate(0, 0, 1).Format(time.DateOnly))
+	require.NoError(t, err)
+	require.Equal(t, repository.ReportAttendance{CapacitySeats: 5, BookedSeats: 1, AdmittedSeats: 1}, scoped.Attendance)
 
 	raceBooking, raceToken := book("buyer", 1, "pay_race")
 	ready := make(chan struct{})

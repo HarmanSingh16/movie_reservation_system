@@ -1,6 +1,7 @@
 import { initContract } from "@ts-rest/core";
 import { healthContract } from "./health.js";
 import { discoveryContract } from "./discovery.js";
+import { reportingContract } from "./reporting.js";
 
 import { z } from "zod";
 
@@ -18,6 +19,7 @@ export { commerceContract } from "./commerce.js";
 export const apiContract = c.router({
   Health: healthContract,
   Discovery: discoveryContract,
+  Reporting: reportingContract,
   razorpayWebhook: {
     method: "POST",
     path: "/api/v1/webhooks/razorpay",

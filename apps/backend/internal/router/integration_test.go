@@ -14,6 +14,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/harmansingh16/mrs/internal/handler"
 	"github.com/harmansingh16/mrs/internal/router"
 	"github.com/harmansingh16/mrs/internal/service"
@@ -77,6 +78,19 @@ func TestPostgres(t *testing.T) {
 			}
 		})
 	}
+	t.Run("report route authorization", func(t *testing.T) {
+		const path = "/api/v1/admin/reports"
+		require.Contains(t, spec.Paths[path]["get"].Responses, "403")
+		_, err := db.Pool.Exec(context.Background(), "INSERT INTO users(clerk_id,display_name,profile_time) VALUES('report_customer','Customer',1)")
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodGet, path+"?from=2026-12-01&to=2026-12-02", nil)
+		req = req.WithContext(clerk.ContextWithSessionClaims(req.Context(), &clerk.SessionClaims{RegisteredClaims: clerk.RegisteredClaims{Subject: "report_customer"}}))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+		require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	})
+
 	t.Run("signed inbox and disabled protected routes", func(t *testing.T) {
 		const path = "/api/v1/webhooks/razorpay"
 		require.Contains(t, spec.Paths[path]["post"].Responses, "200")

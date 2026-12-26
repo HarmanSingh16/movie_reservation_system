@@ -37,8 +37,10 @@ func TestIdentity(t *testing.T) {
 	services := &service.Services{Auth: a}
 	r := router.NewRouter(s, handler.NewHandlers(s, services), services)
 	public := map[string]string{
-		"/api/v1/webhooks/clerk": "POST",
-		"/api/v1/movies":         "GET", "/api/v1/cinemas": "GET",
+		"/api/v1/webhooks/clerk":            "POST",
+		"/api/v1/owner/cinemas/:id/reports": "GET",
+		"/api/v1/admin/reports":             "GET",
+		"/api/v1/movies":                    "GET", "/api/v1/cinemas": "GET",
 		"/api/v1/shows": "GET", "/api/v1/shows/:id/seats": "GET",
 	}
 	for _, route := range r.Routes() {
