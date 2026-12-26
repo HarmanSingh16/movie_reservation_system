@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_apps_backend_internal_database_migrations_001_setup_sql", "label": "001_setup.sql", "file_type": "code", "source_file": "apps/backend/internal/database/migrations/001_setup.sql", "source_location": null}], "edges": []}

@@ -1,0 +1,86 @@
+{
+  "generated_at": "2026-12-26T15:21:25.244114+00:00",
+  "nodes": {
+    "apps_backend_internal_repository_discovery_seatmap": {
+      "code_fingerprint": "d69913efa99f09e03760f11a97ffe80348eadbab0bb0569c820581c80127facc",
+      "label": "SeatMap()",
+      "last": "2026-12-26T15:02:58.595430+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-26T15:02:58.595430+00:00",
+          "outcome": "useful",
+          "q": "Use this map to pressure test the requirements"
+        }
+      ],
+      "score": 0.999704106,
+      "source_file": "apps/backend/internal/repository/discovery.go",
+      "status": "tentative",
+      "uses": 1
+    },
+    "apps_frontend_src_app_withaccount": {
+      "code_fingerprint": "33710a31f029d9f9ea7817e218f5476bda02741b54c133c57d52df33ae306f62",
+      "label": "WithAccount()",
+      "last": "2026-12-26T15:02:58.595430+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-26T15:02:58.595430+00:00",
+          "outcome": "useful",
+          "q": "Use this map to pressure test the requirements"
+        }
+      ],
+      "score": 0.999704106,
+      "source_file": "apps/frontend/src/App.tsx",
+      "status": "tentative",
+      "uses": 1
+    },
+    "service_admission_bookings": {
+      "code_fingerprint": "9856b1cb1bda597e76f23927a6696ede5cc54448a72953362ba0338dcf4db805",
+      "label": ".Bookings()",
+      "last": "2026-12-26T15:02:58.595430+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-26T15:02:58.595430+00:00",
+          "outcome": "useful",
+          "q": "Use this map to pressure test the requirements"
+        }
+      ],
+      "score": 0.999704106,
+      "source_file": "apps/backend/internal/service/admission.go",
+      "status": "tentative",
+      "uses": 1
+    },
+    "service_admission_redeem": {
+      "code_fingerprint": "9856b1cb1bda597e76f23927a6696ede5cc54448a72953362ba0338dcf4db805",
+      "label": ".Redeem()",
+      "last": "2026-12-26T15:02:58.595430+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-26T15:02:58.595430+00:00",
+          "outcome": "useful",
+          "q": "Use this map to pressure test the requirements"
+        }
+      ],
+      "score": 0.999704106,
+      "source_file": "apps/backend/internal/service/admission.go",
+      "status": "tentative",
+      "uses": 1
+    },
+    "service_authservice_ownerapplicationstatus": {
+      "code_fingerprint": "f75dcd8c5a23c03e761fc538b171f9b7aa8a29bb44a6061e2d53f4e806857b24",
+      "label": ".OwnerApplicationStatus()",
+      "last": "2026-12-26T15:02:58.595430+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-26T15:02:58.595430+00:00",
+          "outcome": "useful",
+          "q": "Use this map to pressure test the requirements"
+        }
+      ],
+      "score": 0.999704106,
+      "source_file": "apps/backend/internal/service/access.go",
+      "status": "tentative",
+      "uses": 1
+    }
+  },
+  "version": 1
+}
