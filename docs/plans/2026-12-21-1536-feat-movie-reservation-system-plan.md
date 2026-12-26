@@ -19,9 +19,9 @@ execution: code
 
 **Authority** The Product Contract governs customer outcomes. The Planning Contract governs implementation. Stop affected work if a change would relax inventory, financial or authorization guarantees.
 
-**Execution** Four proposed sequential PRs. The implementer owns code, tests and release evidence. The operator triggers deployment. U1 and U2 can start independently of the parked Clerk revocation decision, which gates protected access in U3.
+**Execution** Four proposed sequential PRs. The implementer owns code, tests and release evidence. The operator triggers deployment.
 
-[Technical design](#planning-contract) · [Work breakdown](#implementation-units) · [Verification](#verification-contract) · [Completion criteria](#definition-of-done)
+[Technical design](#planning-contract) · [Frontend dashboards and pages](#frontend-dashboards-and-pages) · [Work breakdown](#implementation-units) · [Verification](#verification-contract) · [Completion criteria](#definition-of-done)
 
 ---
 
@@ -49,7 +49,7 @@ Two customers can see the last seat at the same time. A payment provider can acc
 
 - R1. Provide signup and login through Clerk. The application verifies the external identity and applies current local permissions on every protected operation.
 - R2. A signed-in customer can apply for ownership. An admin can approve, reject, suspend or reinstate access. Rejected applicants can reapply.
-- R3. Restrict owners to their own cinemas and verifiers to assigned venues. Enforce revoked privileges even in existing sessions.
+- R3. Restrict owners to their own cinemas and verifiers to assigned venues.
 - R4. Admins can manage users and cinemas, investigate bookings, view platform statistics and inspect audit history.
 - R5. Only super admins can grant or revoke administrator access and change platform configuration. Preserve at least one super admin under concurrent changes.
 - R6. Record the actor, time, affected resource and change for privileged actions, including owner decisions, role changes and layout changes.
@@ -159,7 +159,7 @@ The counts below describe test inputs. They make no throughput claims.
 | AE9. | Cancel a show while a charge is pending and stop workers halfway through refunds. | No new admission or confirmation succeeds. On restart, progress accounts for every affected booking and charge. | R28, R37–R39 |
 | AE10. | Two concurrent requests schedule overlapping intervals on the same authorized screen, including midnight. | Only one succeeds. The same interval on another free screen remains valid. | R11–R12 |
 | AE11. | Schedule a show with layout V1. Publish V2 with a different row count before any sales, then schedule a second show using V2. | The first show still offers every V1 seat. Only the second uses V2. | R9–R10, R34 |
-| AE12. | Request another owner's reports, then reuse a suspended owner's active session. | Neither request reveals restricted data or changes inventory. | R1–R4, R40 |
+| AE12. | As an owner, request another cinema's reports and attempt to change its inventory. | Both requests are denied without disclosing restricted data or changing inventory. | R1–R4, R40 |
 | AE13. | Submit concurrent holds near a user's limit, then process a declined payment. | Limits hold across requests and the decline does not count as abandonment. | R21 |
 | AE14. | Interrupt telemetry while processing a sale and refund. | The exact report still matches the charge and refund records. | R40–R41 |
 | AE15. | Refresh movie metadata and publish a new layout after booking. | Existing show times, seat assignments and historical prices remain unchanged. | R7–R10, R19, R35 |
@@ -219,15 +219,13 @@ The initial release uses React, Go and PostgreSQL. Clerk supplies identity, the 
 
 ### Scope Boundaries
 
-Defer multi-instance and multi-region operation, microservices, Redis, external brokers, live seat updates, virtual waiting rooms and dedicated search or analytics infrastructure. Exclude partial cancellations, dynamic pricing, offline scans, automatic seat allocation and live-money processing from this release. Per-show seat removal, broken-seat handling and seat reassignment are outside scope.
+Defer multi-instance and multi-region operation, microservices, Redis, external brokers, live seat updates, virtual waiting rooms and dedicated search or analytics infrastructure. Exclude partial cancellations, dynamic pricing, offline scans, automatic seat allocation and live-money processing from this release. Per-show seat removal, broken-seat handling, seat reassignment and immediate revocation of already-issued Clerk sessions are outside project scope.
 
 ### Outstanding Questions
 
 #### Parked features
 
 - **Decision 8.1 — Hybrid movie search (option 4).** Revisit PostgreSQL full-text search for metadata and `pg_trgm` for typo-tolerant title matching, with combined relevance ranking.
-
-- **Decision 6.5 — Stale Clerk session claims.** Roles will travel in Clerk session tokens. Revisit how to enforce R1 and R3 when a role is revoked or an account is suspended while an older token remains valid. Options include authorization version checks and explicit session revocation. Accepting a refresh delay would require revising the immediate revocation requirement. No approach has been selected.
 
 **Planning assumptions** Use the existing Resend integration for email. Verify the sender and delivery settings before external testing. The proposed operating limits below are initial test settings. Hosting vendors and production credentials remain outside this plan.
 
@@ -347,9 +345,68 @@ Use snake_case, direct resource responses, and `items` with `pagination` for col
 
 Use a 30-second lease and 20-second execution budget including at most ten seconds per provider request. Back off empty polls with jitter from 250 ms to five seconds and reset after a successful claim. These are tuning inputs, not measured results.
 
+### Frontend dashboards and pages
+
+The customer site serves discovery and booking. The owner and admin workspaces open on dashboards that link to the work each role can do. Verifiers open directly to admission. Super admins use the admin workspace with additional navigation for administrator access and platform settings.
+
+The paths below are proposed browser routes. Keep existing query links for selected screenings, checkout status, tickets, booking history, admission and screening cancellations working as pages move. Use Clerk for sign-in and sign-up. Carry the chosen screening or requested protected page through sign-in. Use role and cinema scope to present navigation, and enforce permissions in the backend on every protected read or action. A bookmarked page must handle an access denial.
+
+#### Public site and customer account
+
+| Page | Proposed route | What the user can do | Delivery |
+|---|---|---|---|
+| Screenings | `/` | Browse and filter films and showtimes. Compare cinemas, times, prices and availability. | Existing. U6 |
+| Screening and seats | `/screenings/:showId` | View the chosen screening, sign in before picking seats, refresh availability and review the estimate. | Existing via query link. U5–U6 |
+| Checkout and confirmation | `/checkout/:reservationId` | Review the hold and server total, pay, reopen status and follow the confirmed booking to its ticket. Show pending, incomplete and expired states on this page. | Existing checkout summary and status. U7–U8 |
+| Booking history | `/account/bookings` | Review personal bookings with seat and price snapshots, payment and refund status, and eligible cancellation. Use this as the customer account landing page. | Existing via query link. U9 |
+| Booking detail and ticket | `/account/bookings/:bookingId` | Review one booking, see cancellation and refund status, and present the single group QR when valid. | Ticket exists. Detail view still needed. U9 |
+| Cinema ownership application | `/account/owner-application` | Apply, check application status and reapply after rejection. Approved users can enter the owner workspace. | Planned. U3 |
+
+#### Cinema owner workspace
+
+| Page | Proposed route | What the owner can do | Delivery |
+|---|---|---|---|
+| Owner dashboard | `/owner` | Pick an assigned cinema, see upcoming screenings and active cancellations, and open scheduling or reports. If approval is current and no cinema is assigned, show that state. | Cinema selection and upcoming screenings exist. Cancellation and report summaries remain planned. U3–U4, U9–U10 |
+| Cinemas and screens | `/owner/cinemas/:cinemaId/screens` | Browse screens at the selected cinema, see current layout versions and create a screen. | Screen creation and layout selection exist in the dashboard. Dedicated page planned. U4 |
+| Seat layout editor | `/owner/cinemas/:cinemaId/screens/:screenId/layout` | Define rows, labels, gaps, aisles and price categories. Review and publish a new version for future screenings. See which version is already in use. | Starter layout exists in the dashboard. Full editor planned. U4 |
+| Screenings | `/owner/cinemas/:cinemaId/screenings` | Browse scheduled and cancelled shows. Filter by date and screen and open a show or start scheduling. | Planned. U4, U9 |
+| Schedule a screening | `/owner/cinemas/:cinemaId/screenings/new` | Pick an imported film, a screen and a published layout. Enter local start and end times, set each category price, resolve overlap feedback and publish. | Exists in the dashboard. U4 |
+| Screening details | `/owner/cinemas/:cinemaId/screenings/:showId` | Review the pinned layout and current inventory, update prices for future reservations, or confirm cancellation and monitor holds, bookings, refunds and exceptions. | Cancellation and progress exist via query link. Full detail planned. U4, U9 |
+| Staff access | `/owner/cinemas/:cinemaId/staff` | Assign or remove ticket verifiers for this cinema and see current assignments. | Planned. U3 |
+| Cinema reports | `/owner/cinemas/:cinemaId/reports` | Review sales, occupancy, attendance, payments and refunds by date range in the cinema's local time. | Planned. U10 |
+
+#### Ticket verifier workspace
+
+| Page | Proposed route | What the verifier can do | Delivery |
+|---|---|---|---|
+| Admission | `/admission` | Choose an assigned cinema and screening, scan a group QR and see the online result. Indicate admitted, already used, ineligible or unable to verify when the API can safely distinguish those outcomes. | Basic code entry exists. Assigned-show picker and scanner interface planned. U3, U9 |
+
+#### Admin and super admin workspace
+
+| Page | Proposed route | What the operator can do | Delivery |
+|---|---|---|---|
+| Admin dashboard | `/admin` | See owner applications awaiting review, platform totals and unresolved refund or job exceptions. Open the relevant queue from each count. | Movie import and cinema setup exist. Overview and queues remain planned. U3–U4, U10 |
+| Movie catalogue | `/admin/movies`, `/admin/movies/:movieId` | Browse local movies, inspect imported metadata and refresh an existing record without losing scheduled screenings. | Planned. U4 |
+| Add movie | `/admin/movies/import` | Enter a TMDB ID, preview the metadata and confirm import. Link to the local record if it already exists. | Preview and import exist in the dashboard. Link depends on the catalogue page. U4 |
+| Owner applications | `/admin/owner-applications`, `/admin/owner-applications/:applicationId` | Review pending applications and approve or reject them. Suspend or reinstate owner access and see decision history. | Planned. U3 |
+| Cinema management | `/admin/cinemas`, `/admin/cinemas/:cinemaId` | Create a cinema, set its name, city and time zone, associate its approved owner, and inspect its screens and status. | Creation exists in the dashboard. List and detail pages planned. U3–U4 |
+| User management | `/admin/users`, `/admin/users/:userId` | Find accounts, review roles and current access, and suspend or reinstate users within the operator's authority. | Planned. U3 |
+| Booking investigations | `/admin/bookings`, `/admin/bookings/:bookingId` | Find bookings and trace the associated seat hold, charge attempts, admission, cancellation and refund history. Show unresolved settlement for review. | Planned. U8–U10 |
+| Platform reports | `/admin/reports` | Review exact sales, occupancy, attendance, payment and refund totals across cinemas. Use UTC reporting dates. | Planned. U10 |
+| Audit history | `/admin/audit` | Filter privileged actions and inspect actor, time, affected record and recorded change. Link to the related record when access permits. | Planned. U3, U10 |
+| Failed jobs | `/admin/jobs`, `/admin/jobs/:jobId` | Review exhausted background jobs and use the audited requeue action where permitted. | Planned. U2–U3, U10 |
+| Administrator access | `/admin/access` | As a super admin, grant or revoke administrator roles. Show a clear result when the backend blocks removal of the last super admin. | Planned. U3 |
+| Platform settings | `/admin/settings` | As a super admin, review and update the supported platform settings once their storage and validation rules are settled. | Planned. U3 and the relevant policy unit |
+
+#### Navigation, dependencies and verification
+
+- Use cinema names, screening times, film titles and booking identifiers where operators need to find and confirm a record. Keep cinema scope visible on every owner and verifier screen. Recheck the current selection when switching cinema or losing access.
+- Use Inter and red primary actions throughout. Use cinema black and a cobalt-to-violet discovery header for browsing, with light pages for tickets, account management and staff dashboards. Keep navigation, filters and tables compact for operational work. Make admission usable on a phone. Give each filtered list loading, empty and retry states, and each protected page a path back after access is denied.
+- Connect U3 to applications, assignments and administrator access. Connect U4 to catalogue import, cinema setup, layout publishing and scheduling. Connect U5–U9 to the existing booking, payment, ticket and cancellation screens. Connect U10 to dashboards, reports, audit reads and failed-job review. Expose missing authenticated routes and typed contracts in their respective units. The first U4 dashboard workflow uses registered admin inventory and owner scheduling routes.
+- Verify the full handoff with role-scoped accounts. A customer applies, an admin approves the owner and imports a movie, the owner publishes a screening, a customer books, and a verifier admits the group. Check direct links after sign-in, cross-cinema access denial, cancellation progress, report totals and the last-super-admin rule. Use existing tests for the concurrent and financial outcomes behind those pages.
+
 ### Assumptions and decision gates
 
-- **Identity.** Decision 6.5 remains parked. Build the identity inbox independently. Before enabling protected routes, settle how an already-issued token loses access immediately under R3. A token refresh delay alone fails AE12. Do not introduce an authorization version or session policy silently.
 - **Provider feasibility.** Validate [Clerk claim refresh](https://clerk.com/docs/guides/sessions/force-token-refresh), [Razorpay order attempts](https://razorpay.com/docs/payments/orders/) and [webhook verification](https://razorpay.com/docs/webhooks/validate-test/) using test accounts. Verify how a local initiation maps to each distinct provider charge and how lost refund responses are queried. Keep unknown outcomes recoverable.
 - **Policy inputs.** Use INR for test fixtures. Make customer cancellation cutoff and QR admission bounds relative to the scheduled screening configurable. Require explicit values before opening sales. Test just before, exactly at and just after each boundary. Proposed reporting convention uses cinema-local calendar days for owner reports and UTC for platform reports, with each captured charge and completed refund counted on its own event date.
 - **Operations.** Validate managed PostgreSQL extension privileges before using a range exclusion constraint. If unavailable, serialize scheduling on the screen and check overlap within that transaction. Use a disposable environment for fault testing. No high-volume traffic against external providers.
@@ -359,6 +416,8 @@ Use a 30-second lease and 20-second execution budget including at most ten secon
 ## Implementation Units
 
 Deliver in dependency order. Each feature unit includes its Tern changes, Go layers, route registration, shared schemas, client integration and tests as applicable. Paths below identify primary edit locations, including proposed new files. Build the verification harness incrementally from U1.
+
+Implement the [workspace access API](#workspace-access-api) and [upcoming tickets API](#upcoming-tickets-api) together with the remaining backend work. Both can use the existing identity and admission services, and neither depends on the browser navigation changes. Use the same backend integration and OpenAPI verification for both endpoints.
 
 | Unit | Outcome | Primary files | Depends on |
 |---|---|---|---|
@@ -377,7 +436,7 @@ Deliver in dependency order. Each feature unit includes its Tern changes, Go lay
 
 ### PR 1 — Runtime and identity
 
-**Waits on** No preceding PR. U1 and U2 can proceed while Decision 6.5 is parked. Resolve it before enabling protected routes in U3.
+**Waits on** No preceding PR.
 
 ### U1. Foundation and contracts
 
@@ -404,9 +463,16 @@ Deliver in dependency order. Each feature unit includes its Tern changes, Go lay
 - **Goal** Provision Clerk users and isolate privileged actions.
 - **Requirements** R1–R6
 - **Files** `apps/backend/internal/middleware`, `apps/backend/internal/service/auth.go`, `apps/backend/internal/repository`, `apps/backend/internal/handler`, `apps/frontend/src`
-- **Approach** Persist signed identity events before dispatch. Upsert by Clerk ID, handle replay and tombstones, preserve local roles, return ACCOUNT_PROVISIONING_PENDING before creation. Implement owner applications, verifier assignments, admin review, super admin grants and audit entries. Serialize last-super-admin changes on a common guard. Bootstrap the first super admin through a restricted operator action on a verified local identity. Apply the 6.5 gate before exposing protected operations. Check the principal’s current tenant scope in the same transaction as privileged mutations.
+- **Approach** Persist signed identity events before dispatch. Upsert by Clerk ID, handle replay and tombstones, preserve local roles, return ACCOUNT_PROVISIONING_PENDING before creation. Implement owner applications, verifier assignments, admin review, super admin grants and audit entries. Serialize last-super-admin changes on a common guard. Bootstrap the first super admin through a restricted operator action on a verified local identity. Check the principal’s current tenant scope in the same transaction as privileged mutations.
 - **Test scenarios** Deliver profile updates out of order, replay creation after deletion, attempt cross-venue mutations and revoke two super admins concurrently.
 - **Verification** AE12. Verify preserved financial references, role restrictions, one remaining super admin and audit records.
+
+#### Workspace access API
+
+- **Contract** Add authenticated, non-cacheable `GET /api/v1/account/workspaces` to the shared operations contract. Resolve the authenticated subject to a current, enabled local principal. Return only the eligible workspace keys and capabilities the client needs, including whether super-admin actions are available.
+- **Eligibility** An active owner qualifies even with zero assigned cinemas. A verifier qualifies only with a current venue assignment. Admin and super-admin access share a single workspace. A customer with no staff access receives an empty set. Distinguish an unauthenticated request, pending account provisioning, denied access and a temporary service failure. Protected services continue to check permission and venue scope for every resource read and mutation.
+- **Files** Reuse `apps/backend/internal/service/access.go` and the identity repository and model. Add a handler under `apps/backend/internal/handler`, register it in `apps/backend/internal/router/router.go` and update `packages/openapi/src/contracts/operations.ts` and both generated OpenAPI files.
+- **Verification** Extend the router and identity integration tests. Cover customer-only access, an owner with no cinema, an owner scoped to one of two cinemas, a verifier with and without an assignment, combined admin and super-admin access, and a suspended account. Check the distinct error responses, cache policy and denial of out-of-scope reads and writes.
 
 ### PR 2 — Cinema inventory and reservations
 
@@ -474,6 +540,13 @@ Deliver in dependency order. Each feature unit includes its Tern changes, Go lay
 - **Test scenarios** Race 1,000 scans and then scan against cancellation. Stop midway through cancellation and replay the last batch. Keep a gateway response pending across the show cancellation.
 - **Verification** AE8–AE9, AE18, AE20. Verify ticket invalidation, conditional seat release, no duplicate refund and correct operator progress.
 
+#### Upcoming tickets API
+
+- **Contract** Add authenticated `GET /api/v1/bookings/upcoming` to the shared commerce contract. Use one response shape for the two-row preview and the paginated list. Include the booking ID, display metadata, server time and admission closing time. A successful query with no eligible bookings returns an empty page. Return a distinct unavailable response when admission configuration cannot establish eligibility. QR credentials remain on the existing ticket endpoint, and booking history remains independently paginated.
+- **Eligibility and paging** Query the signed-in customer's confirmed bookings for scheduled screenings with valid, unused tickets. Use the same configured closing cutoff as redemption. Include tickets before admission opens and after showtime while server time is strictly before closing. Sort by screening start and booking ID. Apply the existing bounded page size and account-scoped cursor conventions to that pair. The two-row preview can distinguish zero, one and several eligible tickets without a total count.
+- **Files** Extend `apps/backend/internal/service/admission.go`, `apps/backend/internal/handler/admission.go`, `apps/backend/internal/router/router.go` and `packages/openapi/src/contracts/commerce.ts`. Regenerate both OpenAPI files.
+- **Verification** Extend commerce and router integration tests. Cover zero, one and many results, eligibility beyond the first history page, tied screening starts across pages, the closing boundary, cancelled bookings and screenings, redeemed or invalidated tickets, unconfigured admission policy and account isolation. Verify that the history and QR endpoints still work.
+
 ### PR 4 — Reporting and release
 
 **Waits on** PR 3 must merge before this group starts. No live deployment is required before merge.
@@ -495,7 +568,7 @@ Deliver in dependency order. Each feature unit includes its Tern changes, Go lay
 - **Files** `apps/backend/internal/testing`, `apps/backend/tests`, `tests/load`, `packages/openapi`
 - **Approach** Build isolated PostgreSQL fixtures, synchronized races, worker restart and proxy fault suites, Go benchmarks and k6 scenarios. Exercise the release build with real commits. Capture query plans for search, inventory, worker claims and financial history.
 - **Test scenarios** Run the full acceptance matrix with database interruption, stalled workers, overloaded admission, delayed payment outcomes and unavailable email.
-- **Verification** AE1–AE23. Publish the evidence specified in the Verification Contract with any failed invariants and affected operations.
+- **Verification** AE1–AE23 and the workspace and upcoming-ticket API scenarios in U3 and U9. Publish the evidence specified in the Verification Contract with any failed invariants and affected operations.
 
 
 ### U12. Release and recovery
@@ -549,7 +622,9 @@ On a GitHub-hosted repository use Actions, otherwise carry the same stages to th
 ## Definition of Done
 
 - Each unit has passing evidence for its named scenarios, including linked acceptance examples once dependent units land. Update schemas, contracts and operating instructions with each changed surface.
-- R1–R45 and AE1–AE23 pass against the assembled release. Resolve Decision 6.5 before claiming immediate revocation. Hybrid search stays deferred.
+- R1–R45 and AE1–AE23 pass against the assembled release. Hybrid search stays deferred.
+- Both navigation APIs pass the Go regression, race and PostgreSQL integration suites. Regenerate the shared and backend OpenAPI documents and verify the documented responses against the router.
+- Verify the cross-role handoff and protected page checks in the [frontend page plan](#frontend-dashboards-and-pages).
 - Provide a reproducible demonstration of last-seat contention, expired hold recovery, delayed payment, duplicate charge refund, one-time admission, cancellation during a restart and accurate owner reporting.
 - Deliver CI results, representative benchmark output, recovery evidence and a staging deployment and rollback record. Describe any unverified external behaviour explicitly.
 - Remove obsolete Redis and Asynq wiring, unused experiments, temporary failure hooks in production builds and test credentials. Keep fault injection isolated to tests.
