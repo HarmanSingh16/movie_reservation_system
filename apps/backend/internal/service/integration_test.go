@@ -37,8 +37,9 @@ func TestIdentity(t *testing.T) {
 	services := &service.Services{Auth: a}
 	r := router.NewRouter(s, handler.NewHandlers(s, services), services)
 	public := map[string]string{
-		"/api/v1/webhooks/clerk": "POST",
-		"/api/v1/movies":         "GET", "/api/v1/cinemas": "GET",
+		"/api/v1/webhooks/clerk":     "POST",
+		"/api/v1/account/workspaces": "GET",
+		"/api/v1/movies":             "GET", "/api/v1/cinemas": "GET",
 		"/api/v1/shows": "GET", "/api/v1/shows/:id/seats": "GET",
 	}
 	for _, route := range r.Routes() {
@@ -104,10 +105,24 @@ func TestIdentity(t *testing.T) {
 	id, err = a.Apply(ctx, "owner")
 	require.NoError(t, err)
 	require.NoError(t, a.Review(ctx, "root", id, service.Approve))
+	checkWorkspaces := func(subject string, super bool, keys ...string) {
+		t.Helper()
+		out, err := a.Workspaces(ctx, subject)
+		require.NoError(t, err)
+		require.Equal(t, super, out.CanManageAdmins)
+		require.NotNil(t, out.Workspaces)
+		require.ElementsMatch(t, keys, out.Workspaces)
+	}
+	checkWorkspaces("staff", false)
+	checkWorkspaces("owner", false, "owner")
+	require.NoError(t, a.SetAdmin(ctx, "root", second, model.Admin, true))
+	checkWorkspaces("second", true, "admin")
 	venue := count("INSERT INTO cinemas(owner_id) SELECT id FROM users WHERE clerk_id='owner' RETURNING id")
 	other := count("INSERT INTO cinemas(owner_id) SELECT id FROM users WHERE clerk_id='second' RETURNING id")
 	require.Error(t, a.Assign(ctx, "owner", other, staff, true))
 	require.NoError(t, a.Assign(ctx, "owner", venue, staff, true))
+	checkWorkspaces("staff", false, "verifier")
+	checkWorkspaces("owner", false, "owner")
 	scope := func(v int64) error {
 		return pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
 			actor, e := repository.Principal(ctx, tx, "staff")
@@ -124,6 +139,12 @@ func TestIdentity(t *testing.T) {
 	require.NoError(t, a.Review(ctx, "root", id, service.Approve))
 	require.NoError(t, a.Assign(ctx, "owner", venue, staff, false))
 	require.Error(t, scope(venue))
+	_, err = p.Exec(ctx, "UPDATE users SET roles='{CUSTOMER,VERIFIER}' WHERE id=$1", staff)
+	require.NoError(t, err)
+	checkWorkspaces("staff", false)
+	require.NoError(t, a.SetSuspended(ctx, "root", staff, true))
+	_, err = a.Workspaces(ctx, "staff")
+	require.Same(t, repository.Denied, err)
 	send("update", "owner", "updated", "new", 4, true)
 	send("late", "owner", "updated", "old", 2, true)
 	send("delete", "staff", "deleted", "", 5, true)

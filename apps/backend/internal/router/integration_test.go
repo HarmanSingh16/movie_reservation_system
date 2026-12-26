@@ -14,6 +14,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/harmansingh16/mrs/internal/handler"
 	"github.com/harmansingh16/mrs/internal/router"
 	"github.com/harmansingh16/mrs/internal/service"
@@ -77,6 +78,45 @@ func TestPostgres(t *testing.T) {
 			}
 		})
 	}
+	t.Run("workspace access responses", func(t *testing.T) {
+		const path = "/api/v1/account/workspaces"
+		responses := spec.Paths[path]["get"].Responses
+		for _, status := range []string{"200", "401", "403", "409", "503"} {
+			require.Contains(t, responses, status)
+		}
+		_, err := db.Pool.Exec(context.Background(), `INSERT INTO users(clerk_id,display_name,profile_time,suspended)
+ VALUES ('workspace_customer','Customer',1,false),('workspace_disabled','Disabled',1,true)`)
+		require.NoError(t, err)
+		for _, test := range []struct {
+			subject, code string
+			status        int
+		}{
+			{"", "UNAUTHORIZED", 401},
+			{"workspace_unknown", "ACCOUNT_PROVISIONING_PENDING", 409},
+			{"workspace_disabled", "FORBIDDEN", 403},
+			{"workspace_customer", "", 200},
+		} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			if test.subject != "" {
+				req = req.WithContext(clerk.ContextWithSessionClaims(req.Context(), &clerk.SessionClaims{RegisteredClaims: clerk.RegisteredClaims{Subject: test.subject}}))
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			require.Equal(t, test.status, w.Code, w.Body.String())
+			require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			if test.status == http.StatusOK {
+				require.Equal(t, []any{}, body["workspaces"])
+				require.Equal(t, false, body["can_manage_admins"])
+			} else {
+				require.Equal(t, float64(test.status), body["status"])
+				require.Equal(t, test.code, body["code"])
+				require.NotEmpty(t, body["request_id"])
+			}
+		}
+	})
+
 	t.Run("signed inbox and disabled protected routes", func(t *testing.T) {
 		const path = "/api/v1/webhooks/razorpay"
 		require.Contains(t, spec.Paths[path]["post"].Responses, "200")

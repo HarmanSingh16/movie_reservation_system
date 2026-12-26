@@ -11,6 +11,41 @@ import (
 
 var ErrLastSuper = errors.New("cannot remove last active super admin")
 
+type WorkspaceAccess struct {
+	Workspaces      []string `json:"workspaces"`
+	CanManageAdmins bool     `json:"can_manage_admins"`
+}
+
+func (a *AuthService) Workspaces(ctx context.Context, subject string) (out WorkspaceAccess, err error) {
+	out.Workspaces = make([]string, 0, 3)
+	options := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err = pgx.BeginTxFunc(ctx, a.server.DB.Pool, options, func(tx pgx.Tx) error {
+		p, err := repository.ReadPrincipal(ctx, tx, subject)
+		if err != nil {
+			return err
+		}
+		if p.Has(model.Owner) {
+			out.Workspaces = append(out.Workspaces, "owner")
+		}
+		if p.Has(model.Verifier) {
+			var assigned bool
+			err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM verifier_assignments WHERE user_id=$1)", p.ID).Scan(&assigned)
+			if err != nil {
+				return err
+			}
+			if assigned {
+				out.Workspaces = append(out.Workspaces, "verifier")
+			}
+		}
+		if p.Has(model.Admin) {
+			out.Workspaces = append(out.Workspaces, "admin")
+		}
+		out.CanManageAdmins = p.Has(model.Super)
+		return nil
+	})
+	return
+}
+
 func requireSuper(ctx context.Context, tx pgx.Tx) error {
 	// Run after the tentative removal. Under Read Committed, the check below
 	// sees any removal that committed while this transaction waited for the guard.
