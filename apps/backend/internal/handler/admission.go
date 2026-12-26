@@ -23,14 +23,37 @@ func (h Admission) Bookings(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	limit := 20
-	if c.QueryParam("limit") != "" {
-		limit, err = strconv.Atoi(c.QueryParam("limit"))
-		if err != nil || limit < 1 || limit > 100 {
-			return echo.NewHTTPError(http.StatusUnprocessableEntity, "Invalid page limit")
-		}
+	limit, err := bookingPageLimit(c)
+	if err != nil {
+		return err
 	}
 	out, err := h.Service.Bookings(c.Request().Context(), subject, c.QueryParam("cursor"), limit)
+	return paymentResponse(c, out, err)
+}
+
+func bookingPageLimit(c echo.Context) (int, error) {
+	limit := 20
+	if c.QueryParam("limit") != "" {
+		var err error
+		limit, err = strconv.Atoi(c.QueryParam("limit"))
+		if err != nil || limit < 1 || limit > 100 {
+			return 0, echo.NewHTTPError(http.StatusUnprocessableEntity, "Invalid page limit")
+		}
+	}
+	return limit, nil
+}
+
+func (h Admission) Upcoming(c echo.Context) error {
+	c.Response().Header().Set("Cache-Control", "no-store")
+	subject, err := protectedSubject(c)
+	if err != nil {
+		return err
+	}
+	limit, err := bookingPageLimit(c)
+	if err != nil {
+		return err
+	}
+	out, err := h.Service.Upcoming(c.Request().Context(), subject, c.QueryParam("cursor"), limit)
 	return paymentResponse(c, out, err)
 }
 

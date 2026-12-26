@@ -13,11 +13,14 @@ const error = z.object({
 
 const c = initContract();
 
-export { commerceContract } from "./commerce.js";
+import { commerceContract } from "./commerce.js";
+
+export { commerceContract };
 
 export const apiContract = c.router({
   Health: healthContract,
   Discovery: discoveryContract,
+  upcomingTickets: commerceContract.upcomingTickets,
   razorpayWebhook: {
     method: "POST",
     path: "/api/v1/webhooks/razorpay",

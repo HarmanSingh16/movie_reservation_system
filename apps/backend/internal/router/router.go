@@ -92,6 +92,10 @@ func NewRouter(s *server.Server, h *handler.Handlers, services *service.Services
 		if services.Payments != nil {
 			integrations.POST("/razorpay", handler.Razorpay(s.Config.Integration.RazorpayWebhookSecret, services.Payments))
 		}
+		if services.Admission != nil {
+			admission := handler.Admission{Service: services.Admission}
+			router.GET("/api/v1/bookings/upcoming", admission.Upcoming, middlewares.Auth.RequireAuth)
+		}
 		if protectedCommerceEnabled {
 			registerCommerceRoutes(router.Group("/api/v1", middlewares.Auth.RequireAuth), services)
 		}

@@ -101,6 +101,93 @@ func (a *Admission) Bookings(ctx context.Context, subject, cursor string, limit 
 	return
 }
 
+type UpcomingTicket struct {
+	BookingID         string    `json:"booking_id"`
+	ShowID            string    `json:"show_id"`
+	Title             string    `json:"title"`
+	CinemaName        string    `json:"cinema_name"`
+	StartsAt          time.Time `json:"starts_at"`
+	AdmissionClosesAt time.Time `json:"admission_closes_at"`
+}
+
+type UpcomingTicketPage struct {
+	Items      []UpcomingTicket `json:"items"`
+	ServerTime time.Time        `json:"server_time"`
+	Pagination struct {
+		NextCursor string `json:"next_cursor,omitempty"`
+	} `json:"pagination"`
+}
+
+func (a *Admission) admissionConfigured() bool {
+	return a.openBefore > 0 && a.closeAfter > 0
+}
+
+func (a *Admission) Upcoming(ctx context.Context, subject, cursor string, limit int) (out UpcomingTicketPage, err error) {
+	if !a.admissionConfigured() {
+		return out, admissionUnconfigured
+	}
+	if limit < 1 || limit > 100 {
+		return out, invalidCursor
+	}
+	out.Items = make([]UpcomingTicket, 0)
+	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+		p, err := repository.ReadPrincipal(ctx, tx, subject)
+		if err != nil {
+			return err
+		}
+		prefix := strconv.FormatInt(p.ID, 10) + ":upcoming:"
+		var afterTime *time.Time
+		var afterID int64
+		if cursor != "" {
+			decoded, decodeErr := base64.RawURLEncoding.DecodeString(cursor)
+			key, validPrefix := strings.CutPrefix(string(decoded), prefix)
+			microsText, idText, paired := strings.Cut(key, ":")
+			micros, timeErr := strconv.ParseInt(microsText, 10, 64)
+			id, idErr := strconv.ParseInt(idText, 10, 64)
+			if decodeErr != nil || !validPrefix || !paired || timeErr != nil || idErr != nil || id < 1 {
+				return invalidCursor
+			}
+			start := time.UnixMicro(micros).UTC()
+			afterTime, afterID = &start, id
+		}
+
+		if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&out.ServerTime); err != nil {
+			return err
+		}
+		out.ServerTime = out.ServerTime.UTC()
+		rows, err := tx.Query(ctx, `SELECT b.id::text, s.id::text, m.title, c.name, s.starts_at
+FROM reservations r
+JOIN bookings b ON b.reservation_id=r.id
+JOIN tickets t ON t.booking_id=b.id
+JOIN shows s ON s.id=r.show_id
+JOIN movies m ON m.id=s.movie_id
+JOIN screens sc ON sc.id=s.screen_id
+JOIN cinemas c ON c.id=sc.cinema_id
+WHERE r.user_id=$1 AND r.state='CONVERTED' AND b.cancelled_at IS NULL
+  AND s.status='SCHEDULED' AND t.redeemed_at IS NULL AND t.invalidated_at IS NULL
+  AND s.starts_at>$2
+  AND ($3::timestamptz IS NULL OR (s.starts_at,b.id)>($3,$4::bigint))
+ORDER BY s.starts_at, b.id LIMIT $5`, p.ID, out.ServerTime.Add(-a.closeAfter), afterTime, afterID, limit+1)
+		if err != nil {
+			return err
+		}
+		out.Items, err = pgx.AppendRows(out.Items, rows, func(row pgx.CollectableRow) (item UpcomingTicket, err error) {
+			err = row.Scan(&item.BookingID, &item.ShowID, &item.Title, &item.CinemaName, &item.StartsAt)
+			item.StartsAt = item.StartsAt.UTC()
+			item.AdmissionClosesAt = item.StartsAt.Add(a.closeAfter)
+			return
+		})
+		if err == nil && len(out.Items) > limit {
+			out.Items = out.Items[:limit]
+			last := out.Items[limit-1]
+			key := prefix + strconv.FormatInt(last.StartsAt.UnixMicro(), 10) + ":" + last.BookingID
+			out.Pagination.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(key))
+		}
+		return err
+	})
+	return
+}
+
 func (a *Admission) Ticket(ctx context.Context, subject string, id int64) (token string, err error) {
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		p, err := repository.ReadPrincipal(ctx, tx, subject)
@@ -132,7 +219,7 @@ func lockShow(ctx context.Context, tx pgx.Tx, id int64, exclusive bool) (v showA
 }
 
 func (a *Admission) Redeem(ctx context.Context, subject, token string, venue, show int64) (booking string, err error) {
-	if a.openBefore <= 0 || a.closeAfter <= 0 {
+	if !a.admissionConfigured() {
 		return "", admissionUnconfigured
 	}
 	if len(token) != 43 {

@@ -14,6 +14,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/harmansingh16/mrs/internal/handler"
 	"github.com/harmansingh16/mrs/internal/router"
 	"github.com/harmansingh16/mrs/internal/service"
@@ -77,6 +78,41 @@ func TestPostgres(t *testing.T) {
 			}
 		})
 	}
+	t.Run("upcoming tickets authorization and policy", func(t *testing.T) {
+		const path = "/api/v1/bookings/upcoming"
+		responses := spec.Paths[path]["get"].Responses
+		for _, status := range []string{"200", "401", "422", "503"} {
+			require.Contains(t, responses, status)
+		}
+		request := func(subject, query string, status int) map[string]any {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodGet, path+query, nil)
+			if subject != "" {
+				req = req.WithContext(clerk.ContextWithSessionClaims(req.Context(), &clerk.SessionClaims{RegisteredClaims: clerk.RegisteredClaims{Subject: subject}}))
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			require.Equal(t, status, w.Code, w.Body.String())
+			require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			return body
+		}
+		require.Equal(t, float64(401), request("", "", 401)["status"])
+		require.Equal(t, "ADMISSION_UNAVAILABLE", request("preview", "", 503)["code"])
+		_, err := db.Pool.Exec(context.Background(), "INSERT INTO users(clerk_id,display_name,profile_time) VALUES('preview','Preview',1)")
+		require.NoError(t, err)
+		s.Config.Integration.AdmissionBeforeMinutes = 30
+		s.Config.Integration.AdmissionAfterMinutes = 15
+		configured, err := service.NewServices(s, nil)
+		require.NoError(t, err)
+		r = router.NewRouter(s, handler.NewHandlers(s, configured), configured)
+		body := request("preview", "?limit=2", 200)
+		require.Equal(t, []any{}, body["items"])
+		require.NotEmpty(t, body["server_time"])
+		require.Equal(t, float64(422), request("preview", "?limit=101", 422)["status"])
+	})
+
 	t.Run("signed inbox and disabled protected routes", func(t *testing.T) {
 		const path = "/api/v1/webhooks/razorpay"
 		require.Contains(t, spec.Paths[path]["post"].Responses, "200")
