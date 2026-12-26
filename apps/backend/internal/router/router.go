@@ -129,6 +129,7 @@ func registerCommerceRoutes(group *echo.Group, services *service.Services) {
 	group.POST("/reservations/:id/payments", payments.Start)
 	group.GET("/reservations/:id/status", payments.Status)
 	group.GET("/bookings", admission.Bookings)
+	group.GET("/bookings/upcoming", admission.Upcoming)
 	group.GET("/bookings/:id/ticket", admission.Ticket)
 	group.POST("/bookings/:id/cancel", admission.CancelBooking)
 	group.POST("/tickets/redeem", admission.Redeem)

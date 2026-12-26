@@ -48,6 +48,18 @@ export const commerceContract = c.router({
       pagination: z.object({ next_cursor: z.string().optional() }),
     }) },
   },
+  upcomingTickets: {
+    method: "GET", path: "/api/v1/bookings/upcoming",
+    query: z.object({ cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).optional() }),
+    responses: { 401: error, 403: error, 409: error, 422: error, 429: error, 500: error, 503: error, 200: z.object({
+      items: z.array(z.object({
+        booking_id: id, show_id: id, title: z.string(), cinema_name: z.string(),
+        starts_at: z.string().datetime(), admission_closes_at: z.string().datetime(),
+      })),
+      server_time: z.string().datetime(),
+      pagination: z.object({ next_cursor: z.string().optional() }),
+    }) },
+  },
   ticket: {
     method: "GET", path: "/api/v1/bookings/:id/ticket", pathParams: resource,
     responses: { ...errors, 200: z.object({ token: z.string().length(43) }) },

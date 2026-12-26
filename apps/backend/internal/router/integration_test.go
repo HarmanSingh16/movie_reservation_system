@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/harmansingh16/mrs/internal/handler"
 	"github.com/harmansingh16/mrs/internal/router"
 	"github.com/harmansingh16/mrs/internal/service"
@@ -79,6 +80,46 @@ func TestPostgres(t *testing.T) {
 			}
 		})
 	}
+	t.Run("upcoming tickets authorization and policy", func(t *testing.T) {
+		const path = "/api/v1/bookings/upcoming"
+		responses := spec.Paths[path]["get"].Responses
+		for _, status := range []string{"200", "401", "422", "503"} {
+			require.Contains(t, responses, status)
+		}
+		request := func(router http.Handler, subject, query string, status int) map[string]any {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodGet, path+query, nil)
+			req.RemoteAddr = "192.0.2.100:1000"
+			if subject != "" {
+				req = req.WithContext(clerk.ContextWithSessionClaims(req.Context(), &clerk.SessionClaims{
+					RegisteredClaims: clerk.RegisteredClaims{Subject: subject},
+				}))
+			}
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, status, w.Code, w.Body.String())
+			require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			return body
+		}
+		unauthorized := request(r, "", "", http.StatusUnauthorized)
+		require.Equal(t, float64(401), unauthorized["status"])
+		require.NotEmpty(t, unauthorized["request_id"])
+		require.Equal(t, "ADMISSION_UNAVAILABLE", request(r, "preview", "", http.StatusServiceUnavailable)["code"])
+		_, err := db.Pool.Exec(context.Background(), "INSERT INTO users(clerk_id,display_name,profile_time) VALUES('preview','Preview',1)")
+		require.NoError(t, err)
+		s.Config.Integration.AdmissionBeforeMinutes = 30
+		s.Config.Integration.AdmissionAfterMinutes = 15
+		configured, err := service.NewServices(s, nil)
+		require.NoError(t, err)
+		configuredRouter := router.NewRouter(s, handler.NewHandlers(s, configured), configured)
+		body := request(configuredRouter, "preview", "?limit=2", http.StatusOK)
+		require.Equal(t, []any{}, body["items"])
+		require.NotEmpty(t, body["server_time"])
+		require.Equal(t, float64(422), request(configuredRouter, "preview", "?limit=101", http.StatusUnprocessableEntity)["status"])
+	})
+
 	t.Run("signed Razorpay inbox", func(t *testing.T) {
 		const path = "/api/v1/webhooks/razorpay"
 		require.Contains(t, spec.Paths[path]["post"].Responses, "200")

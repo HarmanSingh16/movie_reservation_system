@@ -138,6 +138,8 @@ func TestCommerceRecoveryAndAdmission(t *testing.T) {
 		{Row: "A", Label: "3", Category: "standard", RowPosition: 1, ColumnPosition: 3},
 		{Row: "A", Label: "4", Category: "standard", RowPosition: 1, ColumnPosition: 4},
 		{Row: "A", Label: "5", Category: "standard", RowPosition: 1, ColumnPosition: 5},
+		{Row: "A", Label: "6", Category: "standard", RowPosition: 1, ColumnPosition: 6},
+		{Row: "A", Label: "7", Category: "standard", RowPosition: 1, ColumnPosition: 7},
 	})
 	require.NoError(t, err)
 	start := time.Now().Add(30 * time.Minute)
@@ -210,6 +212,16 @@ func TestCommerceRecoveryAndAdmission(t *testing.T) {
 	var booking, funding, dupeRefund int64
 	require.NoError(t, pool.QueryRow(ctx, "SELECT id,payment_attempt_id FROM bookings WHERE reservation_id=$1", hold.ID).Scan(&booking, &funding))
 	require.Equal(t, retryID, funding)
+	upcoming, err := a.Upcoming(ctx, "buyer", "", 2)
+	require.NoError(t, err)
+	require.Len(t, upcoming.Items, 1)
+	require.Equal(t, status.BookingID, upcoming.Items[0].BookingID)
+	require.True(t, upcoming.ServerTime.Before(upcoming.Items[0].AdmissionClosesAt))
+	empty, err := a.Upcoming(ctx, "other", "", 2)
+	require.NoError(t, err)
+	require.Equal(t, []UpcomingTicket{}, empty.Items)
+	_, err = NewAdmission(pool, 0, 0, 0).Upcoming(ctx, "buyer", "", 2)
+	require.Same(t, admissionUnconfigured, err)
 	require.NoError(t, pool.QueryRow(ctx, `SELECT f.id FROM refunds f JOIN payment_charges c ON c.id=f.charge_id WHERE c.provider_id='pay_auth'`).Scan(&dupeRefund))
 
 	// Simulate accepted refund with lost response and a stale lease before local completion.
@@ -224,6 +236,9 @@ func TestCommerceRecoveryAndAdmission(t *testing.T) {
 	run("refund", dupeRefund, payments.refund)
 	require.Equal(t, 1, g.refundCalls)
 	require.NoError(t, a.CancelBooking(ctx, "buyer", booking))
+	upcoming, err = a.Upcoming(ctx, "buyer", "", 2)
+	require.NoError(t, err)
+	require.Empty(t, upcoming.Items)
 	page, err := a.Bookings(ctx, "buyer", "", 20)
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
@@ -253,6 +268,20 @@ func TestCommerceRecoveryAndAdmission(t *testing.T) {
 		require.NoError(t, err)
 		return id, token
 	}
+	first, _ := book("buyer", 5, "pay_upcoming_1")
+	second, _ := book("buyer", 6, "pay_upcoming_2")
+	firstPage, err := a.Upcoming(ctx, "buyer", "", 1)
+	require.NoError(t, err)
+	require.Len(t, firstPage.Items, 1)
+	require.Equal(t, strconv.FormatInt(first, 10), firstPage.Items[0].BookingID)
+	require.NotEmpty(t, firstPage.Pagination.NextCursor)
+	secondPage, err := a.Upcoming(ctx, "buyer", firstPage.Pagination.NextCursor, 1)
+	require.NoError(t, err)
+	require.Len(t, secondPage.Items, 1)
+	require.Equal(t, strconv.FormatInt(second, 10), secondPage.Items[0].BookingID)
+	require.Empty(t, secondPage.Pagination.NextCursor)
+	_, err = a.Upcoming(ctx, "other", firstPage.Pagination.NextCursor, 1)
+	require.Same(t, invalidCursor, err)
 	_, token := book("other", 0, "pay_scans")
 	barrier := make(chan struct{})
 	scans := make(chan error, 1000)
@@ -275,6 +304,9 @@ func TestCommerceRecoveryAndAdmission(t *testing.T) {
 		}
 	}
 	require.Equal(t, 1, admitted)
+	empty, err = a.Upcoming(ctx, "other", "", 2)
+	require.NoError(t, err)
+	require.Empty(t, empty.Items)
 	t.Logf("1,000 concurrent scans: %d admitted, %d lock timeouts", admitted, lockTimeouts)
 
 	raceBooking, raceToken := book("buyer", 1, "pay_race")
@@ -334,7 +366,38 @@ func TestCommerceRecoveryAndAdmission(t *testing.T) {
 	require.NoError(t, err)
 	attempt, err = strconv.ParseInt(checkout.AttemptID, 10, 64)
 	require.NoError(t, err)
+	history, err := a.Bookings(ctx, "buyer", "", 1)
+	require.NoError(t, err)
+	require.Len(t, history.Items, 1)
+	require.Equal(t, strconv.FormatInt(raceBooking, 10), history.Items[0].ID)
+	require.NotEqual(t, "CONFIRMED", history.Items[0].State)
+	upcoming, err = a.Upcoming(ctx, "buyer", "", 2)
+	require.NoError(t, err)
+	require.Len(t, upcoming.Items, 2)
+
+	_, err = pool.Exec(ctx, "UPDATE tickets SET invalidated_at=clock_timestamp() WHERE booking_id=$1", second)
+	require.NoError(t, err)
+	upcoming, err = a.Upcoming(ctx, "buyer", "", 2)
+	require.NoError(t, err)
+	require.Len(t, upcoming.Items, 1)
+
+	_, err = pool.Exec(ctx, "UPDATE shows SET starts_at=clock_timestamp()-interval '30 minutes' WHERE id=$1", show)
+	require.NoError(t, err)
+	upcoming, err = a.Upcoming(ctx, "buyer", "", 2)
+	require.NoError(t, err)
+	require.Len(t, upcoming.Items, 1)
+	require.True(t, upcoming.ServerTime.After(upcoming.Items[0].StartsAt))
+	_, err = pool.Exec(ctx, "UPDATE shows SET starts_at=clock_timestamp()-interval '1 hour' WHERE id=$1", show)
+	require.NoError(t, err)
+	upcoming, err = a.Upcoming(ctx, "buyer", "", 2)
+	require.NoError(t, err)
+	require.Empty(t, upcoming.Items)
+	_, err = pool.Exec(ctx, "UPDATE shows SET starts_at=$2 WHERE id=$1", show, start)
+	require.NoError(t, err)
 	require.NoError(t, a.CancelShow(ctx, "owner", show))
+	upcoming, err = a.Upcoming(ctx, "buyer", "", 2)
+	require.NoError(t, err)
+	require.Empty(t, upcoming.Items)
 	_, err = a.Redeem(ctx, "gate", raceToken, cinema, show)
 	require.Equal(t, ticketClosed, err)
 	run("show_cancellation", show, a.cancellationBatch)
