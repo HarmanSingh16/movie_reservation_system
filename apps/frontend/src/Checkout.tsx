@@ -1,7 +1,7 @@
 import type { ClientInferResponses } from "@ts-rest/core";
 import { commerceContract } from "@mrs/openapi/contracts";
 import { useEffect, useState } from "react";
-import { formatMoney, useCommerce } from "@/api/commerce";
+import { formatMoney, refreshUpcomingTickets, useCommerce } from "@/api/commerce";
 import type { SeatMap } from "@/api/discovery";
 
 type CheckoutResult = ClientInferResponses<typeof commerceContract.startPayment, 200>["body"];
@@ -83,6 +83,7 @@ export function CheckoutStatus({ id, inline = false, onStatus }: {
         if (result.status === 200) {
           setStatus(result.body);
           onStatus?.(result.body);
+          if (result.body.booking_id) refreshUpcomingTickets();
           if (["CONVERTED", "EXPIRED", "RELEASED", "HELD"].includes(result.body.state)) {
             window.clearTimeout(deadline);
             return;

@@ -53,6 +53,13 @@
 .wordmark { letter-spacing: -.045em; font-size: clamp(1.28rem, 2.5vw, 1.7rem); }
 .header-inner nav, .account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem 1.25rem; }
 .header-inner nav { color: var(--secondary-ink); }
+.header-inner .ticket-shortcut {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--ink);
+  font-weight: 700;
+}
 .account-actions { margin-inline-start: auto; }
 .cinema-main { padding-block: clamp(1.5rem, 4.5vw, 3.5rem) 3rem; }
 

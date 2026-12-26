@@ -1,38 +1,17 @@
 import { useEffect, useState } from "react";
 import type { operationsContract } from "@mrs/openapi/contracts";
 import type { ClientInferResponses } from "@ts-rest/core";
-import { operationError, useOperations } from "@/api/operations";
+import { operationError, refreshOwnerApplication, useOperations, useOwnerApplicationStatus } from "@/api/operations";
 
-type ApplicationStatus = ClientInferResponses<typeof operationsContract.ownerApplication, 200>["body"];
 type ApplicationPage = ClientInferResponses<typeof operationsContract.pendingOwnerApplications, 200>["body"];
 type Application = ApplicationPage["items"][number];
 type ReviewDecision = "APPROVED" | "REJECTED";
 
 export function OwnerApplication() {
   const api = useOperations();
-  const [status, setStatus] = useState<ApplicationStatus>();
-  const [revision, setRevision] = useState(0);
-  const [loadError, setLoadError] = useState("");
+  const { status, error: loadError } = useOwnerApplicationStatus();
   const [submitError, setSubmitError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void api.ownerApplication({ fetchOptions: { signal: controller.signal } }).then((result) => {
-      if (controller.signal.aborted) return;
-      if (result.status === 200) setStatus(result.body);
-      else setLoadError(operationError(result.body, "Could not load your application."));
-    }).catch(() => {
-      if (!controller.signal.aborted) setLoadError("Could not load your application.");
-    });
-    return () => controller.abort();
-  }, [api, revision]);
-
-  function refresh() {
-    setStatus(undefined);
-    setLoadError("");
-    setRevision((value) => value + 1);
-  }
 
   async function apply() {
     setSubmitError("");
@@ -45,7 +24,7 @@ export function OwnerApplication() {
     } catch {
       setSubmitError("Could not confirm submission. Check your application status before trying again.");
     } finally {
-      refresh();
+      refreshOwnerApplication();
       setSubmitting(false);
     }
   }
@@ -76,7 +55,7 @@ export function OwnerApplication() {
           )}
         </>}
         {(loadError || application?.status === "PENDING") && (
-          <button className="secondary-action" type="button" onClick={refresh}>Refresh status</button>
+          <button className="secondary-action" type="button" onClick={refreshOwnerApplication}>Refresh status</button>
         )}
       </section>
     </div>

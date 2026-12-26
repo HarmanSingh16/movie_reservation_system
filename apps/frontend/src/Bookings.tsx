@@ -1,8 +1,9 @@
 import { QRCodeCanvas } from "qrcode.react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ClientInferResponses } from "@ts-rest/core";
 import { commerceContract } from "@mrs/openapi/contracts";
-import { formatMoney, useCommerce } from "@/api/commerce";
+import { formatMoney, refreshUpcomingTickets, useCommerce, useUpcomingTickets } from "@/api/commerce";
+import { bookingHistoryUrl, ticketUrl } from "@/bookingRoutes";
 
 type Page = ClientInferResponses<typeof commerceContract.bookings, 200>["body"];
 
@@ -16,7 +17,10 @@ export function BookingTicket({ id }: { id: string }) {
       .then((result) => {
         if (controller.signal.aborted) return;
         if (result.status === 200) setTicket(result.body.token);
-        else setMessage("Ticket is unavailable.");
+        else {
+          setMessage("Ticket is unavailable.");
+          refreshUpcomingTickets();
+        }
       })
       .catch(() => { if (!controller.signal.aborted) setMessage("Could not load ticket."); });
     return () => controller.abort();
@@ -27,8 +31,47 @@ export function BookingTicket({ id }: { id: string }) {
       {ticket ? <><QRCodeCanvas value={ticket} size={256} marginSize={4} title="Group admission QR code" />
         <p>Present this code at the cinema to admit your group.</p></> : <p role="status">{message}</p>}
     </div>
-    <footer><a className="secondary-action" href="?bookings">Booking history</a></footer>
+    <footer><a className="secondary-action" href={bookingHistoryUrl}>Booking history</a></footer>
   </section>;
+}
+
+export function UpcomingTickets() {
+  const [cursor, setCursor] = useState<string>();
+  const [revision, setRevision] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  function loadPage(next?: string) {
+    heading.current?.focus();
+    setCursor(next);
+    setRevision((value) => value + 1);
+  }
+
+  return <section className="management-panel" aria-labelledby="upcoming-tickets-title">
+    <h1 id="upcoming-tickets-title" tabIndex={-1} ref={heading}>Upcoming tickets</h1>
+    <a className="text-action" href={bookingHistoryUrl}>Booking history</a>
+    <UpcomingTicketPage key={revision} cursor={cursor} loadPage={loadPage} />
+  </section>;
+}
+
+function UpcomingTicketPage({ cursor, loadPage }: { cursor?: string; loadPage: (next?: string) => void }) {
+  const { page, failed } = useUpcomingTickets(20, cursor);
+  const next = page?.pagination.next_cursor;
+  return <>
+    <p role="status">
+      {failed ? "Could not load upcoming tickets." : !page ? "Checking upcoming tickets…"
+        : page.items.length === 0 ? cursor ? "No more upcoming tickets." : "You have no upcoming tickets." : null}
+    </p>
+    {!!page?.items.length && <ul className="management-list">{page.items.map((ticket) => <li key={ticket.booking_id}>
+      <h2>{ticket.title}</h2>
+      <p>{ticket.cinema_name} · <time dateTime={ticket.starts_at}>{new Date(ticket.starts_at).toLocaleString()}</time></p>
+      <a className="primary-action" href={ticketUrl(ticket.booking_id)}>View ticket</a>
+    </li>)}</ul>}
+    {(cursor || next || failed) && <div className="status-actions">
+      {cursor && <button className="secondary-action" type="button" onClick={() => loadPage()}>First page</button>}
+      {next && <button className="secondary-action" type="button" onClick={() => loadPage(next)}>Next page</button>}
+      {failed && <button className="secondary-action" type="button" onClick={() => loadPage(cursor)}>Try again</button>}
+    </div>}
+  </>;
 }
 
 export function Bookings() {
@@ -54,7 +97,10 @@ export function Bookings() {
     setMessage("");
     try {
       const result = await api.cancelBooking({ params: { id } });
-      if (result.status === 200) setRefresh((value) => value + 1);
+      if (result.status === 200) {
+        setRefresh((value) => value + 1);
+        refreshUpcomingTickets();
+      }
       else setMessage("This booking could not be cancelled.");
     } catch {
       setMessage("Cancellation status is uncertain. Refresh your booking history.");
@@ -72,7 +118,7 @@ export function Bookings() {
       <p>{booking.state.toLowerCase()} · Payment {booking.payment_state.toLowerCase()}
         {booking.refund_state && ` · Refund ${booking.refund_state.toLowerCase()}`}</p>
       {booking.state === "CONFIRMED" && <div className="status-actions">
-        <a className="primary-action" href={`?booking=${booking.id}`}>View ticket</a>
+        <a className="primary-action" href={ticketUrl(booking.id)}>View ticket</a>
         {cancelling === booking.id
           ? <><button className="secondary-action" type="button" onClick={() => void cancel(booking.id)}>Confirm cancellation</button>
             <button className="secondary-action" type="button" onClick={() => setCancelling(undefined)}>Keep booking</button></>

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { ClientInferResponses } from "@ts-rest/core";
 import { commerceContract } from "@mrs/openapi/contracts";
-import { useCommerce } from "@/api/commerce";
+import { refreshUpcomingTickets, useCommerce } from "@/api/commerce";
 
 type Progress = ClientInferResponses<typeof commerceContract.cancellationStatus, 200>["body"];
 
@@ -25,6 +25,7 @@ export function ShowCancellations() {
           setMessage("The screening could not be cancelled.");
           return;
         }
+        refreshUpcomingTickets();
       }
       const result = await api.cancellationStatus({ params: { id } });
       if (result.status === 200) setProgress(result.body);

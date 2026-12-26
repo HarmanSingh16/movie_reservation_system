@@ -4,15 +4,20 @@ import {
   ClerkProvider,
   SignUpButton,
   UserButton,
+  useAuth,
   useClerk,
   useUser,
 } from "@clerk/react";
 import type { ReactNode } from "react";
+import { ClipboardList, Film } from "lucide-react";
 import { CLERK_PUBLISHABLE_KEY } from "@/config/env";
 import { Discovery } from "@/Discovery";
 import { Screening } from "@/Screening";
 import type { SeatAccess } from "@/SeatPicker";
-import { BookingTicket, Bookings } from "@/Bookings";
+import { BookingTicket, Bookings, UpcomingTickets } from "@/Bookings";
+import { bookingHistoryUrl, upcomingTicketsUrl, ticketUrl } from "@/bookingRoutes";
+import { useUpcomingTickets } from "@/api/commerce";
+import { useOwnerApplicationStatus } from "@/api/operations";
 import { CheckoutStatus } from "@/Checkout";
 import { TicketAdmission } from "@/TicketAdmission";
 import { ShowCancellations } from "@/ShowCancellations";
@@ -34,7 +39,10 @@ function resolveDestination(pathname: string, query: URLSearchParams) {
   const booking = query.get("booking");
   if (reservation) return { kind: "reservation", id: reservation, accessTitle: "Booking access" } as const;
   if (booking) return { kind: "ticket", id: booking, accessTitle: "Booking access" } as const;
-  if (query.has("bookings")) return { kind: "bookings", accessTitle: "Booking access" } as const;
+  if (query.has("bookings")) return {
+    kind: query.get("bookings") === "upcoming" ? "upcoming" : "bookings",
+    accessTitle: "Booking access",
+  } as const;
   if (query.has("admission")) return { kind: "admission", accessTitle: "Admission access" } as const;
   if (query.has("show-cancellations")) return { kind: "cancellations", accessTitle: "Screening cancellation access" } as const;
   if (query.has("screening")) return { kind: "screening" } as const;
@@ -102,6 +110,7 @@ function Journey({ destination, query, access }: Omit<JourneyProps, "returnUrl">
     case "reservation": return <CheckoutStatus key={destination.id} id={destination.id} />;
     case "ticket": return <BookingTicket key={destination.id} id={destination.id} />;
     case "bookings": return <Bookings />;
+    case "upcoming": return <UpcomingTickets />;
     case "admission": return <TicketAdmission />;
     case "cancellations": return <ShowCancellations />;
     case "screening": return <Screening query={query} access={access} />;
@@ -109,8 +118,30 @@ function Journey({ destination, query, access }: Omit<JourneyProps, "returnUrl">
   }
 }
 
+function AccountMenu() {
+  const { status } = useOwnerApplicationStatus();
+  const applicationLabel = status && !status.application && !status.is_owner
+    ? "Apply for cinema ownership" : "Owner application";
+  return <UserButton>
+    <UserButton.MenuItems>
+      <UserButton.Link label="Booking history" href={bookingHistoryUrl} labelIcon={<ClipboardList size={16} />} />
+      {(!status?.is_owner || status.application) &&
+        <UserButton.Link label={applicationLabel} href={ownershipPage} labelIcon={<Film size={16} />} />}
+    </UserButton.MenuItems>
+  </UserButton>;
+}
+
+function TicketShortcut() {
+  const { page } = useUpcomingTickets(2);
+  if (!page?.items.length) return null;
+  return page.items.length === 1
+    ? <a className="ticket-shortcut" href={ticketUrl(page.items[0].booking_id)}>View ticket</a>
+    : <a className="ticket-shortcut" href={upcomingTicketsUrl}>Upcoming tickets</a>;
+}
+
 function WithAccount({ destination, query, returnUrl }: JourneyProps) {
   const { isLoaded, isSignedIn, user } = useUser();
+  const { sessionId } = useAuth();
   const clerk = useClerk();
   const roles = user?.publicMetadata.roles;
   const hasRole = (role: string) => Array.isArray(roles) && roles.includes(role);
@@ -121,19 +152,19 @@ function WithAccount({ destination, query, returnUrl }: JourneyProps) {
   const access: SeatAccess = isSignedIn ? { mode: "member", accountId: user.id }
     : isLoaded ? { mode: "guest", signIn: openSignIn }
     : { mode: "preview", status: <AccountStatus /> };
+  const accountKey = isSignedIn ? `${user.id}:${sessionId}` : undefined;
 
   return (
     <Shell
       light={"accessTitle" in destination}
-      account={isSignedIn ? <UserButton /> : isLoaded && <>
+      account={isSignedIn ? <AccountMenu key={accountKey} /> : isLoaded && <>
         <SignUpButton mode="modal" forceRedirectUrl={returnUrl} signInForceRedirectUrl={returnUrl}>
           <button type="button" className="text-action">Sign up</button>
         </SignUpButton>
         <button className="primary-action" type="button" onClick={openSignIn}>Sign in</button>
       </>}
       links={isSignedIn && <>
-        <a href="/?bookings">Booking history</a>
-        <a href={ownershipPage}>Cinema ownership</a>
+        <TicketShortcut key={accountKey} />
         {hasRole("VERIFIER") && <a href="/?admission">Verify admission</a>}
         {hasRole("OWNER") && <>
           <a href="/owner">Owner dashboard</a>
@@ -142,7 +173,7 @@ function WithAccount({ destination, query, returnUrl }: JourneyProps) {
         {(hasRole("ADMIN") || hasRole("SUPER_ADMIN")) && <a href="/admin">Admin dashboard</a>}
       </>}
     >
-      <Journey destination={destination} query={query} access={access} />
+      <Journey key={accountKey} destination={destination} query={query} access={access} />
     </Shell>
   );
 }

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useCommerce } from "@/api/commerce";
+import { refreshUpcomingTickets, useCommerce } from "@/api/commerce";
 
 export function TicketAdmission() {
   const api = useCommerce();
@@ -15,6 +15,7 @@ export function TicketAdmission() {
         cinema_id: String(fields.get("cinema")), show_id: String(fields.get("show")),
         token: String(fields.get("ticket") ?? "").trim(),
       } });
+      if (result.status === 200) refreshUpcomingTickets();
       setStatus(result.status === 200 ? "Group admitted." : "Admission could not be verified.");
     } catch {
       setStatus("Admission status is unavailable.");
